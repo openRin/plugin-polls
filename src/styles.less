@@ -1,0 +1,325 @@
+.rin-polls-page {
+  padding: 1.5rem 0 2.5rem;
+}
+
+.rin-polls-header {
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rin-border);
+}
+
+.rin-entry-polls {
+  margin-top: 1.5rem;
+}
+
+.rin-poll-card {
+  background: var(--rin-surface);
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-md, 0.75rem);
+}
+
+.rin-poll-header {
+  min-width: 0;
+}
+
+.rin-poll-question {
+  margin: 0;
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--rin-text);
+  overflow-wrap: anywhere;
+}
+
+.rin-poll-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.1875rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--rin-border);
+  background: var(--rin-surface);
+  color: var(--rin-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &::before {
+    content: "";
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    flex-shrink: 0;
+  }
+
+  &[data-tone="success"]::before {
+    background: var(--rin-success);
+  }
+
+  &[data-tone="muted"] {
+    background: var(--rin-surface-muted);
+    border-color: transparent;
+    color: var(--rin-text-muted);
+
+    &::before {
+      display: none;
+    }
+  }
+}
+
+.rin-poll-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.rin-poll-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rin-poll-option {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-sm, 0.5rem);
+  background: var(--rin-surface);
+  cursor: pointer;
+  transition:
+    border-color var(--rin-motion-fast, 140ms ease),
+    background-color var(--rin-motion-fast, 140ms ease);
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--rin-accent) 45%, var(--rin-border));
+  }
+
+  &:has(.rin-poll-input:checked) {
+    border-color: var(--rin-accent);
+  }
+
+  &[data-voted="true"] {
+    border-color: var(--rin-accent);
+  }
+}
+
+.rin-poll-card[data-poll-show-results="true"] .rin-poll-option {
+  cursor: default;
+
+  &:hover {
+    border-color: var(--rin-border);
+  }
+
+  &[data-voted="true"]:hover {
+    border-color: var(--rin-accent);
+  }
+}
+
+.rin-poll-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: color-mix(in srgb, var(--rin-accent) 12%, transparent);
+  pointer-events: none;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rin-poll-option[data-voted="true"] .rin-poll-bar {
+  background: color-mix(in srgb, var(--rin-accent) 20%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rin-poll-bar {
+    transition: none;
+  }
+}
+
+.rin-poll-option-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  min-width: 0;
+}
+
+.rin-poll-option-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.rin-poll-input {
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--rin-accent);
+  cursor: inherit;
+}
+
+.rin-poll-label {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--rin-text);
+  overflow-wrap: anywhere;
+}
+
+.rin-poll-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.rin-poll-pct {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--rin-text);
+}
+
+.rin-poll-count {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.rin-poll-feedback {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--rin-danger, #dc2626);
+  line-height: 1.4;
+}
+
+.rin-poll-footer {
+  padding-top: 0.25rem;
+}
+
+.rin-poll-meta {
+  font-size: 0.75rem;
+  color: var(--rin-text-muted);
+}
+
+.rin-poll-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rin-poll-meta-sep {
+  opacity: 0.5;
+}
+
+.rin-poll-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rin-poll-voted-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--rin-success);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.rin-poll-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--rin-accent);
+  border-radius: var(--rin-radius-sm, 0.5rem);
+  background: var(--rin-accent);
+  color: var(--rin-accent-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity var(--rin-motion-fast, 140ms ease);
+
+  &:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.rin-polls-empty {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  background: var(--rin-surface);
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-md, 0.75rem);
+}
+
+.rin-polls-pagination {
+  padding-top: 0.5rem;
+}
+
+.rin-polls-pagination-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.rin-polls-page-prev {
+  grid-column: 1;
+  justify-self: end;
+}
+
+.rin-polls-page-info {
+  grid-column: 2;
+  justify-self: center;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rin-polls-page-next {
+  grid-column: 3;
+  justify-self: start;
+}
+
+.rin-polls-page-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-sm, 0.5rem);
+  background: var(--rin-surface);
+  color: var(--rin-text);
+  font-size: 0.8125rem;
+  text-decoration: none;
+
+  &:hover {
+    border-color: var(--rin-accent);
+    color: var(--rin-accent);
+  }
+}

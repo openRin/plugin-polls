@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "polls",
+  "kind": "plugin",
+  "name": "Post Polls",
+  "version": "1.0.0",
+  "author": "openRin",
+  "description": "Privacy-first interactive single & multi-choice post polls with /polls archive and live island hydration",
+  "i18n": {
+    "en": {
+      "name": "Post Polls",
+      "description": "Privacy-first interactive single & multi-choice post polls with /polls archive and live island hydration"
+    },
+    "zh-CN": {
+      "name": "文章互动投票",
+      "description": "隐私友好的文章单选/多选互动投票，提供独立 /polls 归档页与实时结果回填"
+    },
+    "zh-TW": {
+      "name": "文章互動投票",
+      "description": "隱私友善的文章單選／多選互動投票，提供獨立 /polls 歸檔頁與即時結果回填"
+    },
+    "ja": {
+      "name": "記事アンケート投票",
+      "description": "プライバシー配慮の単一・複数選択アンケート。/polls 一覧とリアルタイム結果反映に対応"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "styles": "./src/styles.less",
+  "migrations": "./src/migrations.ts",
+  "islands": {
+    "polls": "./src/island.ts"
+  },
+  "serverCapabilities": {
+    "routes": ["/v1/admin/polls", "/v1/polls"],
+    "publicReadRoutes": ["/v1/polls"],
+    "services": ["db", "router", "mcp"]
+  }
+}
