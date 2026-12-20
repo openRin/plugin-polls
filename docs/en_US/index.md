@@ -7,6 +7,12 @@ Embed single-choice and multi-choice interactive polls below article prose or br
 - **Embedded & Standalone**: Bind a poll to an article via `entrySlug` to mount it in `entry:after-prose`, or leave it standalone for the paginated `/polls` and `/polls/page/:page` archive (mirrored up to 20 pages across locales).
 - **Admin UI & MCP Tools**: Manage polls with pagination, status badges, vote breakdown bars, create/edit dialogs, and 4 MCP tools (`list_polls`, `create_poll`, `get_poll_results`, `close_poll`).
 
+## Preview
+
+![Post Polls /polls page supporting single-choice and multi-choice voting with deadlines](/screenshots/plugin-polls-public.webp)
+
+![Post Polls admin management list with vote counts, result expansion, and status toggles](/screenshots/plugin-polls-admin.webp)
+
 ## Installation & Usage
 
 1. Add the repository to `RIN_PLUGINS` in your deployment environment:

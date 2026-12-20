@@ -7,6 +7,12 @@
 - **灵活投放与归档**：可绑定指定文章 `entrySlug` 嵌入正文末尾，也可创建独立投票展示在 `/polls` 与 `/polls/page/:page` 分页归档页（最多镜像 20 页）。
 - **管理后台与 MCP**：提供支持分页、状态徽章、实时票数占比条与创建/编辑弹窗的管理界面，并注册 `list_polls`、`create_poll`、`get_poll_results`、`close_poll` 四个 MCP 工具。
 
+## 界面预览
+
+![文章互动投票 /polls 页面，支持单选与多选投票及截止时间展示](/screenshots/plugin-polls-public.webp)
+
+![文章互动投票管理后台列表，支持查看票数结果与状态切换](/screenshots/plugin-polls-admin.webp)
+
 ## 安装与使用
 
 1. 在站点部署环境变量 `RIN_PLUGINS` 中添加本仓库：
