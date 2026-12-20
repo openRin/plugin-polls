@@ -33,9 +33,6 @@ export function renderPollsArchive(
           <Text as="h1" size="xl" weight="bold">
             {copy.title}
           </Text>
-          <Text size="sm" tone="muted">
-            {copy.subtitle}
-          </Text>
         </Column>
 
         {data.items.length === 0 ? (

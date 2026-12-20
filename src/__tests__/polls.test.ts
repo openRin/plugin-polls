@@ -520,6 +520,7 @@ describe("SSR plugin & island helper", () => {
       renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
     } as never);
     const archiveHtml = renderNode(archiveNode as never);
+    expect(archiveHtml).not.toContain("读者互动与社区投票归档");
     expect(archiveHtml).toContain("rin-polls-pagination-bar");
     expect(archiveHtml).toContain('href="/polls"');
     expect(archiveHtml).toContain('href="/polls/page/3"');
