@@ -11,6 +11,7 @@ import {
   type SsrProseEmbedProvider,
 } from "@openrin/plugin-kernel/ssr";
 import manifest from "../../rin.plugin.json" with { type: "json" };
+import { pollsAdminPlugin } from "../admin.ts";
 import { hydratePollResults } from "../island.ts";
 import { computePollVoterHash, extractClientIp } from "../lib/hash.ts";
 import { buildPollsHref, matchPollsPath } from "../lib/paths.ts";
@@ -915,5 +916,34 @@ describe("SSR plugin & island helper", () => {
     );
     expect(ok).toBe(true);
     expect(receivedCount).toBe(1);
+  });
+
+  test("registers editor:toolbar slot as a Vue async component object", () => {
+    const slots: Array<{ slot: string; def: { id: string; component: unknown } }> = [];
+    const noop = () => () => {};
+    const mockAdmin = {
+      locale: { value: "zh-CN" },
+      addNavItem: noop,
+      addRoute: noop,
+      addRootRoute: noop,
+      addMessages: noop,
+      addLocaleLoader: noop,
+      addSlot(slot: string, def: { id: string; component: unknown }) {
+        slots.push({ slot, def });
+        return () => {};
+      },
+    };
+    pollsAdminPlugin.apply(
+      {
+        require: () => mockAdmin,
+        onDispose: () => {},
+      } as never,
+      {},
+    );
+    const toolbar = slots.find((s) => s.slot === "editor:toolbar" && s.def.id === "polls:insert");
+    expect(toolbar).toBeDefined();
+    expect(typeof toolbar!.def.component).toBe("object");
+    expect(toolbar!.def.component).not.toBeNull();
+    expect(typeof toolbar!.def.component).not.toBe("function");
   });
 });

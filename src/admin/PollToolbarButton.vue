@@ -10,10 +10,11 @@ const PollInsertDialog = defineAsyncComponent(() => import("./PollInsertDialog.v
 const PollEditorDialog = defineAsyncComponent(() => import("./PollEditorDialog.vue"));
 
 const props = defineProps<{
-  slotProps?: {
-    insertBlock?: (md: string) => void;
-    insertSnippet?: (before: string, after?: string) => void;
-  };
+  insertBlock?: (md: string) => void;
+  insertSnippet?: (before: string, after?: string) => void;
+  entrySlug?: string;
+  entryId?: number | null;
+  locale?: string;
 }>();
 
 const { t } = useAdminI18n();
@@ -24,10 +25,10 @@ const saving = ref(false);
 
 function insertShortcode(slug: string): void {
   const token = `[[poll:${slug}]]`;
-  if (props.slotProps?.insertBlock) {
-    props.slotProps.insertBlock(token);
-  } else if (props.slotProps?.insertSnippet) {
-    props.slotProps.insertSnippet(`\n\n${token}\n\n`);
+  if (typeof props.insertBlock === "function") {
+    props.insertBlock(token);
+  } else if (typeof props.insertSnippet === "function") {
+    props.insertSnippet(`\n\n${token}\n\n`);
   }
   toast.success(t("polls.insertedToast"));
 }

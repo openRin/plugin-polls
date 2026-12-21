@@ -2,7 +2,7 @@
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { RinBadge, RinButton, RinColumn, RinDialog, RinInput, RinRow } from "@openrin/ui";
 import { Plus } from "lucide-vue-next";
-import { ref, watch } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import type { PollDTO } from "../lib/types.ts";
 import { pollsApi } from "./api.ts";
 
@@ -22,6 +22,18 @@ const query = ref("");
 const items = ref<PollDTO[]>([]);
 const loading = ref(false);
 let fetchSeq = 0;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleSearch(): void {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    void loadList();
+  }, 180);
+}
+
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer);
+});
 
 async function loadList(): Promise<void> {
   const seq = ++fetchSeq;
@@ -79,10 +91,10 @@ function statusLabel(status: PollDTO["status"]): string {
             type="search"
             :placeholder="t('polls.searchPlaceholder')"
             :aria-label="t('polls.searchPlaceholder')"
-            @update:model-value="loadList"
+            @update:model-value="scheduleSearch"
           />
         </form>
-        <RinButton type="button" variant="primary" size="sm" @click="emit('create')">
+        <RinButton type="button" variant="secondary" size="sm" @click="emit('create')">
           <Plus :size="14" />
           <span>{{ t("polls.newPoll") }}</span>
         </RinButton>
@@ -97,7 +109,13 @@ function statusLabel(status: PollDTO["status"]): string {
           <div class="poll-picker-main">
             <div class="poll-picker-title-line">
               <span class="poll-picker-question">{{ poll.question }}</span>
-              <RinBadge :tone="statusTone(poll.status)">{{ statusLabel(poll.status) }}</RinBadge>
+              <RinBadge
+                v-if="poll.status !== 'active'"
+                variant="dot"
+                :tone="statusTone(poll.status)"
+              >
+                {{ statusLabel(poll.status) }}
+              </RinBadge>
             </div>
             <span class="poll-picker-meta">
               {{ t("polls.totalVotes", { count: poll.totalVotes }) }}

@@ -1,7 +1,10 @@
 import { defineAdminPlugin } from "@openrin/plugin-kernel/admin";
 import { BarChart3 } from "lucide-vue-next";
+import { defineAsyncComponent } from "vue";
 import { loadPollsAdminLocale } from "./i18n/admin-async.ts";
 import { POLLS_PLUGIN_ID } from "./lib/types.ts";
+
+const PollToolbarButton = defineAsyncComponent(() => import("./admin/PollToolbarButton.vue"));
 
 const EAGER_MESSAGES: Readonly<Record<string, { nav: string; insertIntoEntry: string }>> = {
   en: { nav: "Post Polls", insertIntoEntry: "Insert poll" },
@@ -22,7 +25,7 @@ export const pollsAdminPlugin = defineAdminPlugin({
     ctx.onDispose(
       admin.addSlot("editor:toolbar", {
         id: "polls:insert",
-        component: () => import("./admin/PollToolbarButton.vue"),
+        component: PollToolbarButton,
         order: 25,
       }),
     );
