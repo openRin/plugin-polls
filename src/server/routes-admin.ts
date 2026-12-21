@@ -2,7 +2,6 @@ import type { RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { registerPollsServerErrors } from "../i18n/errors.ts";
 import {
@@ -10,7 +9,6 @@ import {
   type CreatePollInput,
   CreatePollSchema,
   normalizeExpiresAt,
-  POLLS_CACHE_SCOPE,
   type PollStatus,
   type PollsSettings,
   PollsSettingsSchema,
@@ -81,7 +79,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     const db = c.get("rawDb") ?? getDb();
     const input = c.req.valid<PollsSettings>("json");
     const settings = await writePollsSettings(db, input);
-    setCacheScope(c, "full");
     return c.json({ settings });
   });
 
@@ -108,7 +105,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
       }
       throw err;
     }
-    setCacheScope(c, `${POLLS_CACHE_SCOPE}|embed:poll:${created.slug}`);
     return c.json({ item: created }, 201);
   });
 
@@ -130,8 +126,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
       throw err;
     }
     if (!updated) throw new AppError("NOT_FOUND", 404, "polls.notFound");
-    const embedScope = existing.slug === updated.slug ? `embed:poll:${updated.slug}` : "embed:poll";
-    setCacheScope(c, `${POLLS_CACHE_SCOPE}|${embedScope}`);
     return c.json({ item: updated });
   });
 
@@ -141,7 +135,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     const id = parsePollId(c.req.param("id"));
     const updated = await setPollStatus(db, id, "closed");
     if (!updated) throw new AppError("NOT_FOUND", 404, "polls.notFound");
-    setCacheScope(c, `${POLLS_CACHE_SCOPE}|embed:poll:${updated.slug}`);
     return c.json({ item: updated });
   });
 
@@ -151,7 +144,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     const id = parsePollId(c.req.param("id"));
     const updated = await setPollStatus(db, id, "active");
     if (!updated) throw new AppError("NOT_FOUND", 404, "polls.notFound");
-    setCacheScope(c, `${POLLS_CACHE_SCOPE}|embed:poll:${updated.slug}`);
     return c.json({ item: updated });
   });
 
@@ -161,7 +153,6 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     const id = parsePollId(c.req.param("id"));
     const deletedSlug = await deletePoll(db, id);
     if (!deletedSlug) throw new AppError("NOT_FOUND", 404, "polls.notFound");
-    setCacheScope(c, `${POLLS_CACHE_SCOPE}|embed:poll:${deletedSlug}`);
     return c.json({ ok: true });
   });
 

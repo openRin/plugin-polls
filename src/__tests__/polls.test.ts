@@ -315,7 +315,7 @@ describe("repository CRUD & voting integrity", () => {
 });
 
 describe("HTTP routes & MCP tools", () => {
-  test("public vote sets cacheScope none & skipD1Bookmark; admin mutations set plugin:polls", async () => {
+  test("public vote sets skipD1Bookmark; admin mutations and MCP tools succeed", async () => {
     const { db } = createSqliteD1();
     await ensurePollsTables(db);
 
@@ -400,7 +400,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(voteRes.status).toBe(200);
-    expect(voteRes.headers.get("X-Rin-Cache-Scope")).toBe("none");
     expect(voteRes.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
     expect(voteRes.headers.get("Cache-Control")).toBe("no-store");
 
@@ -474,9 +473,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(createAdminRes.status).toBe(201);
-    expect(createAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
-      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test`,
-    );
     const createdAdminId = ((await createAdminRes.json()) as { item: { id: number } }).item.id;
 
     // Updating without slug change keeps targeted embed scope
@@ -490,9 +486,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(updateSameSlug.status).toBe(200);
-    expect(updateSameSlug.headers.get("X-Rin-Cache-Scope")).toBe(
-      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test`,
-    );
 
     // Updating WITH slug change widens invalidation to embed:poll
     const updateNewSlug = await adminApp.fetch(
@@ -505,7 +498,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(updateNewSlug.status).toBe(200);
-    expect(updateNewSlug.headers.get("X-Rin-Cache-Scope")).toBe(`${POLLS_CACHE_SCOPE}|embed:poll`);
 
     const closeAdminRes = await adminApp.fetch(
       makeTestRequest(`https://example.com/${createdAdminId}/close`, { method: "POST" }),
@@ -513,9 +505,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(closeAdminRes.status).toBe(200);
-    expect(closeAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
-      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
-    );
 
     const reopenAdminRes = await adminApp.fetch(
       makeTestRequest(`https://example.com/${createdAdminId}/reopen`, { method: "POST" }),
@@ -523,9 +512,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(reopenAdminRes.status).toBe(200);
-    expect(reopenAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
-      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
-    );
 
     const delAdminRes = await adminApp.fetch(
       makeTestRequest(`https://example.com/${createdAdminId}`, { method: "DELETE" }),
@@ -533,9 +519,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(delAdminRes.status).toBe(200);
-    expect(delAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
-      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
-    );
   });
 
   test("admin GET/PUT /settings works and never collides with /:id", async () => {
@@ -572,7 +555,7 @@ describe("HTTP routes & MCP tools", () => {
     expect(getDefault.status).toBe(200);
     expect(await getDefault.json()).toEqual({ settings: { showPublicPage: false } });
 
-    // PUT updates setting and sets cache scope to full
+    // PUT updates setting
     const putRes = await wrapper.fetch(
       makeTestRequest("https://example.com/settings", {
         method: "PUT",
@@ -583,7 +566,6 @@ describe("HTTP routes & MCP tools", () => {
       undefined,
     );
     expect(putRes.status).toBe(200);
-    expect(putRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
     expect(await putRes.json()).toEqual({ settings: { showPublicPage: true } });
 
     const getAfter = await wrapper.fetch(
