@@ -168,6 +168,7 @@ function handleSubmit(): void {
               <RinInput
                 :model-value="opt.label"
                 :placeholder="t('polls.optionPlaceholder', { index: idx + 1 })"
+                :aria-label="t('polls.optionPlaceholder', { index: idx + 1 })"
                 @update:model-value="updateOptionLabel(idx, $event)"
               />
             </div>

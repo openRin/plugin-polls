@@ -114,6 +114,11 @@
     border-color: var(--rin-accent);
   }
 
+  &:has(.rin-poll-input:focus-visible) {
+    border-color: var(--rin-accent);
+    box-shadow: 0 0 0 3px var(--rin-focus-ring, color-mix(in srgb, var(--rin-accent) 16%, transparent));
+  }
+
   &[data-voted="true"] {
     border-color: var(--rin-accent);
   }
