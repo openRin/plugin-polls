@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { jsx, renderNode } from "@openrin/jsx";
-import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import {
+  PROSE_EMBEDS_EXTRAS_KEY,
+  type SsrNavItemProvider,
+  type SsrPageDefinition,
+  type SsrProseEmbedProvider,
+} from "@openrin/plugin-kernel/ssr";
 import manifest from "../../rin.plugin.json" with { type: "json" };
 import { hydratePollResults } from "../island.ts";
 import { computePollVoterHash, extractClientIp } from "../lib/hash.ts";
@@ -14,6 +19,7 @@ import {
   MAX_MIRROR_PAGES,
   POLLS_CACHE_SCOPE,
   POLLS_EXTRAS_KEY,
+  POLLS_SETTINGS_KEY,
   PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
 import { ensurePollsTables, POLLS_MIGRATIONS } from "../migrations.ts";
@@ -30,6 +36,7 @@ import {
 } from "../server/repository.ts";
 import { createPollsAdminRoutes } from "../server/routes-admin.ts";
 import { createPollsPublicRoutes } from "../server/routes-public.ts";
+import { readPollsSettings, writePollsSettings } from "../server/settings.ts";
 import { pollsServerPlugin } from "../server.ts";
 import {
   buildPollsMirrorPaths,
@@ -129,13 +136,23 @@ describe("manifest & docs parity", () => {
       "admin/PollsPage.vue",
       "admin/PollRow.vue",
       "admin/PollEditorDialog.vue",
+      "admin/PollSettingsDialog.vue",
+      "admin/PollInsertDialog.vue",
+      "admin/PollToolbarButton.vue",
     ]) {
       const content = readFileSync(resolve(root, rel), "utf8");
       expect(content).not.toMatch(/border-left|border-inline-start/);
       expect(content).not.toContain('@import "@openrin/ui/styles');
     }
 
-    for (const rel of ["admin/PollRow.vue", "admin/PollsPage.vue", "admin/PollEditorDialog.vue"]) {
+    for (const rel of [
+      "admin/PollRow.vue",
+      "admin/PollsPage.vue",
+      "admin/PollEditorDialog.vue",
+      "admin/PollSettingsDialog.vue",
+      "admin/PollInsertDialog.vue",
+      "admin/PollToolbarButton.vue",
+    ]) {
       const content = readFileSync(resolve(root, rel), "utf8");
       expect(content).not.toMatch(/tone\s*=\s*["']info["']/);
     }
@@ -289,8 +306,9 @@ describe("repository CRUD & voting integrity", () => {
     expect(batchResults).toHaveLength(1);
     expect(batchResults[0]?.votedOptionIds).toEqual([opt1]);
 
-    // Delete removes poll completely
-    expect(await deletePoll(db, draft.id)).toBe(true);
+    // Delete removes poll completely and returns deleted slug
+    expect(await deletePoll(db, draft.id)).toBe(draft.slug);
+    expect(await deletePoll(db, draft.id)).toBeNull();
     expect(await getPollById(db, draft.id)).toBeNull();
   });
 });
@@ -411,7 +429,8 @@ describe("HTTP routes & MCP tools", () => {
         mcpCtx,
       );
     expect(createRes.mutated).toBe(true);
-    expect(createRes.cacheScope).toBe(POLLS_CACHE_SCOPE);
+    const createdSlug = (createRes.data as { item: { slug: string } }).item.slug;
+    expect(createRes.cacheScope).toBe(`${POLLS_CACHE_SCOPE}|embed:poll:${createdSlug}`);
     const mcpId = (createRes.data as { item: { id: number } }).item.id;
 
     const listRes = await byName.get("list_polls")!.execute({ entrySlug: "mcp-guide" }, mcpCtx);
@@ -422,29 +441,217 @@ describe("HTTP routes & MCP tools", () => {
 
     const closeRes = await byName.get("close_poll")!.execute({ id: mcpId }, mcpCtx);
     expect(closeRes.mutated).toBe(true);
-    expect(closeRes.cacheScope).toBe(POLLS_CACHE_SCOPE);
+    expect(closeRes.cacheScope).toBe(`${POLLS_CACHE_SCOPE}|embed:poll:${createdSlug}`);
     expect((closeRes.data as { item: { status: string } }).item.status).toBe("closed");
 
-    // Check admin route source explicitly sets POLLS_CACHE_SCOPE
-    const adminSrc = readFileSync(resolve(import.meta.dir, "../server/routes-admin.ts"), "utf8");
-    expect(adminSrc).toContain("setCacheScope(c, POLLS_CACHE_SCOPE)");
+    // Test admin routes end-to-end with auth middleware stub to verify targeted cache scopes
+    const { Router: TestRouter } = await import("@openrin/contracts/router");
+    const adminApp = new TestRouter<{
+      Variables: {
+        rawDb: RinD1Database;
+        user: { id: number; role: string; permissions: string[] };
+      };
+    }>();
+    adminApp.use("*", async (c, next) => {
+      c.set("rawDb", db);
+      c.set("user", { id: 1, role: "admin", permissions: ["site:manage"] });
+      await next();
+    });
+    adminApp.route("/", createPollsAdminRoutes(() => db) as never);
+
+    const createAdminRes = await adminApp.fetch(
+      makeTestRequest("https://example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: "cache-test",
+          question: "Cache scope test?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        }),
+      }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(createAdminRes.status).toBe(201);
+    expect(createAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
+      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test`,
+    );
+    const createdAdminId = ((await createAdminRes.json()) as { item: { id: number } }).item.id;
+
+    // Updating without slug change keeps targeted embed scope
+    const updateSameSlug = await adminApp.fetch(
+      makeTestRequest(`https://example.com/${createdAdminId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: "Cache scope updated?" }),
+      }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(updateSameSlug.status).toBe(200);
+    expect(updateSameSlug.headers.get("X-Rin-Cache-Scope")).toBe(
+      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test`,
+    );
+
+    // Updating WITH slug change widens invalidation to embed:poll
+    const updateNewSlug = await adminApp.fetch(
+      makeTestRequest(`https://example.com/${createdAdminId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: "cache-test-renamed" }),
+      }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(updateNewSlug.status).toBe(200);
+    expect(updateNewSlug.headers.get("X-Rin-Cache-Scope")).toBe(`${POLLS_CACHE_SCOPE}|embed:poll`);
+
+    const closeAdminRes = await adminApp.fetch(
+      makeTestRequest(`https://example.com/${createdAdminId}/close`, { method: "POST" }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(closeAdminRes.status).toBe(200);
+    expect(closeAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
+      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
+    );
+
+    const reopenAdminRes = await adminApp.fetch(
+      makeTestRequest(`https://example.com/${createdAdminId}/reopen`, { method: "POST" }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(reopenAdminRes.status).toBe(200);
+    expect(reopenAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
+      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
+    );
+
+    const delAdminRes = await adminApp.fetch(
+      makeTestRequest(`https://example.com/${createdAdminId}`, { method: "DELETE" }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(delAdminRes.status).toBe(200);
+    expect(delAdminRes.headers.get("X-Rin-Cache-Scope")).toBe(
+      `${POLLS_CACHE_SCOPE}|embed:poll:cache-test-renamed`,
+    );
+  });
+
+  test("admin GET/PUT /settings works and never collides with /:id", async () => {
+    const { db, raw } = createSqliteD1();
+    raw.exec(
+      `CREATE TABLE site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );`,
+    );
+
+    const { Router } = await import("@openrin/contracts/router");
+    const wrapper = new Router<{
+      Variables: {
+        rawDb: RinD1Database;
+        user: { id: number; role: string; permissions: string[] };
+      };
+    }>();
+    wrapper.use("*", async (c, next) => {
+      c.set("rawDb", db);
+      c.set("user", { id: 1, role: "admin", permissions: ["site:manage"] });
+      await next();
+    });
+    wrapper.route("/", createPollsAdminRoutes(() => db) as never);
+
+    // Defaults to false
+    const getDefault = await wrapper.fetch(
+      makeTestRequest("https://example.com/settings"),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(getDefault.status).toBe(200);
+    expect(await getDefault.json()).toEqual({ settings: { showPublicPage: false } });
+
+    // PUT updates setting and sets cache scope to full
+    const putRes = await wrapper.fetch(
+      makeTestRequest("https://example.com/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ showPublicPage: true }),
+      }),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(putRes.status).toBe(200);
+    expect(putRes.headers.get("X-Rin-Cache-Scope")).toBe("full");
+    expect(await putRes.json()).toEqual({ settings: { showPublicPage: true } });
+
+    const getAfter = await wrapper.fetch(
+      makeTestRequest("https://example.com/settings"),
+      { DB: db } as never,
+      undefined,
+    );
+    expect(await getAfter.json()).toEqual({ settings: { showPublicPage: true } });
+    expect(await readPollsSettings(db)).toEqual({ showPublicPage: true });
   });
 });
 
 describe("SSR plugin & island helper", () => {
-  test("renders entry:after-prose slot via extendPageBatch and /polls archive with mirrorPaths", async () => {
+  test("prose embed, slot dedup, default-off /polls, related post links, and mirrorPaths", async () => {
     const { db, raw } = createSqliteD1();
     await ensurePollsTables(db);
-    raw.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE);`);
-    raw.exec(`INSERT INTO entries (id, slug) VALUES (42, 'hello-world');`);
+    raw.exec(`
+      CREATE TABLE site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL DEFAULT 'post',
+        status TEXT NOT NULL DEFAULT 'published',
+        published_at TEXT,
+        created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
+      );
+      CREATE TABLE entry_translations (
+        id INTEGER PRIMARY KEY,
+        entry_id INTEGER NOT NULL,
+        locale TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE entry_embeds (
+        entry_id INTEGER NOT NULL,
+        embed_type TEXT NOT NULL,
+        embed_key TEXT NOT NULL
+      );
+      INSERT INTO entries (id, slug, type, status, published_at, created_at)
+      VALUES
+        (42, 'hello-world', 'post', 'published', '2026-03-04T00:00:00.000Z', '2026-03-04T00:00:00.000Z'),
+        (43, 'inline-guide', 'post', 'published', '2026-04-05T00:00:00.000Z', '2026-04-05T00:00:00.000Z');
+      INSERT INTO entry_translations (id, entry_id, locale, title, sort_order)
+      VALUES
+        (1, 42, 'zh-CN', '你好世界', 0),
+        (2, 42, 'en', 'Hello World', 1),
+        (3, 43, 'zh-CN', '内联嵌入指南', 0);
+    `);
 
     const targetPoll = await createPoll(db, {
       question: "Did you enjoy this post?",
+      slug: "enjoy-post",
       entrySlug: "hello-world",
       options: [{ label: "Yes!" }, { label: "Could be better" }],
     });
+    const inlinePoll = await createPoll(db, {
+      question: "Inline question?",
+      slug: "inline-q",
+      options: [{ label: "One" }, { label: "Two" }],
+    });
+    raw
+      .query("INSERT INTO entry_embeds (entry_id, embed_type, embed_key) VALUES (?, 'poll', ?)")
+      .run(43, inlinePoll.slug);
 
-    // Seed 250 public polls? Just test cap with 210 fast rows or 21 polls for 3 pages
     for (let i = 0; i < PUBLIC_PAGE_SIZE * 2; i += 1) {
       await createPoll(db, {
         question: `Archive poll ${i + 1}`,
@@ -454,6 +661,8 @@ describe("SSR plugin & island helper", () => {
 
     const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
     const slots = new Map<string, (ctx: Record<string, unknown>) => unknown>();
+    const embeds = new Map<string, SsrProseEmbedProvider>();
+    let navProvider: SsrNavItemProvider | null = null;
     let batchContributor:
       | ((args: { db: RinD1Database; params: Record<string, unknown> }) => {
           statements: RinD1PreparedStatement[];
@@ -465,7 +674,14 @@ describe("SSR plugin & island helper", () => {
       {
         require() {
           return {
-            addNavItem: () => () => {},
+            addNavItem: (fn: SsrNavItemProvider) => {
+              navProvider = fn;
+              return () => {};
+            },
+            addProseEmbed: (type: string, provider: SsrProseEmbedProvider) => {
+              embeds.set(type, provider);
+              return () => {};
+            },
             extendPageBatch: (_target: string, fn: typeof batchContributor) => {
               batchContributor = fn;
               return () => {};
@@ -485,6 +701,54 @@ describe("SSR plugin & island helper", () => {
       {} as never,
     );
 
+    // 1. Default-off /polls behavior
+    expect(navProvider!({ locale: "zh-CN" })).toBeNull();
+    expect(
+      navProvider!({
+        locale: "zh-CN",
+        publicSettings: { [POLLS_SETTINGS_KEY]: { showPublicPage: false } },
+      }),
+    ).toBeNull();
+    expect(
+      await buildPollsMirrorPaths({ db, locales: ["zh-CN", "en"], defaultLocale: "zh-CN" }),
+    ).toEqual([]);
+
+    const archivePage = pages.get("polls")!;
+    expect(archivePage.pluginId).toBe("polls");
+    const disabledLoad = await archivePage.load(
+      {
+        db,
+        url: new URL("https://example.com/polls"),
+        preloadedSite: { locale: "zh-CN" },
+      } as never,
+      { page: "1" },
+    );
+    expect(disabledLoad).toBeNull();
+
+    // 2. Prose embed loadBatch + render
+    const embedProvider = embeds.get("poll")!;
+    const loadedEmbeds = (await embedProvider.loadBatch!({
+      db,
+      keys: [inlinePoll.slug, "missing-slug"],
+      locale: "zh-CN",
+    })) as Map<string, unknown>;
+    expect(loadedEmbeds.size).toBe(1);
+    expect(loadedEmbeds.has(inlinePoll.slug)).toBe(true);
+    const embedHtml = renderNode(
+      embedProvider.render({
+        key: inlinePoll.slug,
+        data: loadedEmbeds.get(inlinePoll.slug),
+        site: { locale: "en" },
+        model: {},
+        renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+      }) as never,
+    );
+    expect(embedHtml).toContain("rin-embed-poll");
+    expect(embedHtml).toContain("Inline question?");
+    expect(embedHtml).toContain('data-island="polls:polls"');
+    expect(embedHtml).not.toContain("rin-poll-related");
+
+    // 3. entry:after-prose renders legacy binding and dedups inline-embedded slugs
     expect(batchContributor).not.toBeNull();
     const contrib = batchContributor!({
       db,
@@ -497,7 +761,7 @@ describe("SSR plugin & island helper", () => {
     const batchResults = await db.batch(contrib!.statements);
     const state: Record<string, unknown> = {};
     contrib!.parse(batchResults as Array<{ results?: unknown[] }>, state);
-    const extras = state.extras as Record<string, unknown[]>;
+    const extras = state.extras as Record<string, unknown>;
     expect(extras[POLLS_EXTRAS_KEY]).toHaveLength(1);
 
     const slotFn = slots.get("entry:after-prose")!;
@@ -511,11 +775,83 @@ describe("SSR plugin & island helper", () => {
     expect(slotHtml).toContain("Did you enjoy this post?");
     expect(slotHtml).toContain(`data-poll-id="${targetPoll.id}"`);
     expect(slotHtml).toContain('data-island="polls:polls"');
+    expect(slotHtml).not.toContain("rin-poll-related");
 
-    // Archive page & pagination
-    const archivePage = pages.get("polls")!;
-    expect(archivePage.pluginId).toBe("polls");
-    const loaded = await archivePage.load(
+    // Dedup when already embedded inline
+    const dedupNode = slotFn({
+      mode: "entry",
+      site: { locale: "en" },
+      model: {
+        extras: {
+          ...extras,
+          [PROSE_EMBEDS_EXTRAS_KEY]: {
+            refs: [{ type: "poll", key: targetPoll.slug }],
+            dataByType: {},
+            keysByType: { poll: [targetPoll.slug] },
+          },
+        },
+      },
+      renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+    });
+    expect(dedupNode).toBeNull();
+
+    // 4. Enable showPublicPage = true: nav, /polls with related post links, and mirrorPaths
+    await writePollsSettings(db, { showPublicPage: true });
+    expect(
+      navProvider!({
+        locale: "zh-CN",
+        publicSettings: { [POLLS_SETTINGS_KEY]: { showPublicPage: true } },
+      })?.path,
+    ).toBe("/polls");
+
+    const loadedPage1 = await archivePage.load(
+      {
+        db,
+        url: new URL("https://example.com/polls"),
+        preloadedSite: {
+          locale: "zh-CN",
+          defaultLocale: "zh-CN",
+          publicSettings: {
+            [POLLS_SETTINGS_KEY]: { showPublicPage: true },
+            "entries.config": { postPermalinkFormat: "/:year/:month/:slug" },
+          },
+        },
+      } as never,
+      { page: "1" },
+    );
+    expect(loadedPage1).not.toBeNull();
+    const loadedPage3 = await archivePage.load(
+      {
+        db,
+        url: new URL("https://example.com/polls/page/3"),
+        preloadedSite: {
+          locale: "zh-CN",
+          defaultLocale: "zh-CN",
+          publicSettings: {
+            [POLLS_SETTINGS_KEY]: { showPublicPage: true },
+            "entries.config": { postPermalinkFormat: "/:year/:month/:slug" },
+          },
+        },
+      } as never,
+      { page: "3" },
+    );
+    expect(loadedPage3).not.toBeNull();
+    const page3Html = renderNode(
+      archivePage.render({
+        data: loadedPage3!.data,
+        theme: {},
+        site: { locale: "zh-CN", defaultLocale: "zh-CN" },
+        render: () => null,
+        slots: {},
+        renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+      } as never) as never,
+    );
+    expect(page3Html).toContain("你好世界");
+    expect(page3Html).toContain('href="/2026/03/hello-world"');
+    expect(page3Html).toContain("内联嵌入指南");
+    expect(page3Html).toContain('href="/2026/04/inline-guide"');
+
+    const loadedPage2 = await archivePage.load(
       {
         db,
         url: new URL("https://example.com/polls/page/2"),
@@ -523,9 +859,9 @@ describe("SSR plugin & island helper", () => {
       } as never,
       { page: "2" },
     );
-    expect(loaded).not.toBeNull();
+    expect(loadedPage2).not.toBeNull();
     const archiveNode = archivePage.render({
-      data: loaded!.data,
+      data: loadedPage2!.data,
       theme: {},
       site: { locale: "zh-CN", defaultLocale: "zh-CN" },
       render: () => null,

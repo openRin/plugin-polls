@@ -1,7 +1,13 @@
 import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
 import { confirmDialog, toast } from "@openrin/ui";
 import { onMounted, ref } from "vue";
-import { ADMIN_PAGE_SIZE, type PollDTO, type PollStatus } from "../lib/types.ts";
+import {
+  ADMIN_PAGE_SIZE,
+  DEFAULT_POLLS_SETTINGS,
+  type PollDTO,
+  type PollStatus,
+  type PollsSettings,
+} from "../lib/types.ts";
 import { type PollPayload, pollsApi } from "./api.ts";
 
 export function usePollsAdmin() {
@@ -19,6 +25,38 @@ export function usePollsAdmin() {
   const dialogOpen = ref(false);
   const editingPoll = ref<PollDTO | null>(null);
   const saving = ref(false);
+
+  const settings = ref<PollsSettings>({ ...DEFAULT_POLLS_SETTINGS });
+  const settingsOpen = ref(false);
+  const savingSettings = ref(false);
+
+  async function loadSettings(): Promise<void> {
+    try {
+      const res = await pollsApi.getSettings();
+      settings.value = { showPublicPage: res.settings.showPublicPage === true };
+    } catch (err) {
+      toastApiError(err, t("polls.settingsTitle"));
+    }
+  }
+
+  function openSettings(): void {
+    settingsOpen.value = true;
+  }
+
+  async function saveSettings(next: PollsSettings): Promise<void> {
+    if (savingSettings.value) return;
+    savingSettings.value = true;
+    try {
+      const res = await pollsApi.updateSettings(next);
+      settings.value = { showPublicPage: res.settings.showPublicPage === true };
+      toast.success(t("polls.saved"));
+      settingsOpen.value = false;
+    } catch (err) {
+      toastApiError(err, t("polls.saveFailed"));
+    } finally {
+      savingSettings.value = false;
+    }
+  }
 
   async function loadPolls(targetPage = page.value): Promise<void> {
     loading.value = true;
@@ -121,7 +159,7 @@ export function usePollsAdmin() {
   }
 
   onMounted(() => {
-    void loadPolls(1);
+    void Promise.all([loadPolls(1), loadSettings()]);
   });
 
   return {
@@ -138,11 +176,16 @@ export function usePollsAdmin() {
     dialogOpen,
     editingPoll,
     saving,
+    settings,
+    settingsOpen,
+    savingSettings,
     handleSearch,
     handleStatusChange,
     goToPage,
     openCreate,
     openEdit,
+    openSettings,
+    saveSettings,
     savePoll,
     toggleStatus,
     removePoll,

@@ -3,7 +3,7 @@ import type { SsrNode } from "@openrin/jsx";
 import { Column, Container, Surface, Text } from "@openrin/ui/ssr";
 import { getPollsCopy } from "../i18n/public.ts";
 import { buildPollsHref } from "../lib/paths.ts";
-import type { PollDTO } from "../lib/types.ts";
+import type { PollDTO, RelatedEntryLink } from "../lib/types.ts";
 import { renderPollCard } from "./poll-card.tsx";
 
 export interface PollsPageData {
@@ -11,6 +11,7 @@ export interface PollsPageData {
   total: number;
   page: number;
   pageSize: number;
+  relatedBySlug?: Record<string, RelatedEntryLink[]>;
 }
 
 function formatTemplate(tpl: string, vars: Record<string, string | number>): string {
@@ -48,7 +49,9 @@ export function renderPollsArchive(
           </Surface>
         ) : (
           <Column gap={4} class="rin-polls-list">
-            {data.items.map((poll) => renderPollCard(poll, locale))}
+            {data.items.map((poll) =>
+              renderPollCard(poll, locale, data.relatedBySlug?.[poll.slug]),
+            )}
           </Column>
         )}
 

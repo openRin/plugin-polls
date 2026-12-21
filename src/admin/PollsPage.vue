@@ -2,12 +2,13 @@
 import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { AdminListState, AdminPagination } from "@openrin/admin-ui";
 import { RinButton, RinColumn, RinInput, RinRow, RinSelect } from "@openrin/ui";
-import { Plus } from "lucide-vue-next";
+import { Plus, Settings2 } from "lucide-vue-next";
 import { computed, defineAsyncComponent } from "vue";
 import PollRow from "./PollRow.vue";
 import { usePollsAdmin } from "./use-polls.ts";
 
 const PollEditorDialog = defineAsyncComponent(() => import("./PollEditorDialog.vue"));
+const PollSettingsDialog = defineAsyncComponent(() => import("./PollSettingsDialog.vue"));
 
 const {
   t,
@@ -23,11 +24,16 @@ const {
   dialogOpen,
   editingPoll,
   saving,
+  settings,
+  settingsOpen,
+  savingSettings,
   handleSearch,
   handleStatusChange,
   goToPage,
   openCreate,
   openEdit,
+  openSettings,
+  saveSettings,
   savePoll,
   toggleStatus,
   removePoll,
@@ -40,12 +46,16 @@ const statusOptions = computed(() => [
   { value: "draft", label: t("polls.statusDraft") },
 ]);
 
-useTopbarPublicLink(() => ({
-  href: "/polls",
-  label: t("polls.visitPage"),
-  title: t("polls.visitPage"),
-  icon: "external-link",
-}));
+useTopbarPublicLink(() =>
+  settings.value.showPublicPage
+    ? {
+        href: "/polls",
+        label: t("polls.visitPage"),
+        title: t("polls.visitPage"),
+        icon: "external-link",
+      }
+    : null,
+);
 </script>
 
 <template>
@@ -68,10 +78,16 @@ useTopbarPublicLink(() => ({
         </div>
       </RinRow>
 
-      <RinButton variant="primary" size="sm" @click="openCreate">
-        <Plus :size="14" />
-        <span>{{ t("polls.newPoll") }}</span>
-      </RinButton>
+      <RinRow :gap="2" align="center" class="polls-toolbar-actions">
+        <RinButton variant="secondary" size="sm" @click="openSettings">
+          <Settings2 :size="14" />
+          <span>{{ t("polls.settings") }}</span>
+        </RinButton>
+        <RinButton variant="primary" size="sm" @click="openCreate">
+          <Plus :size="14" />
+          <span>{{ t("polls.newPoll") }}</span>
+        </RinButton>
+      </RinRow>
     </RinRow>
 
     <AdminListState
@@ -109,6 +125,14 @@ useTopbarPublicLink(() => ({
       :saving="saving"
       @submit="savePoll"
     />
+
+    <PollSettingsDialog
+      v-if="settingsOpen"
+      v-model:open="settingsOpen"
+      :settings="settings"
+      :saving="savingSettings"
+      @save="saveSettings"
+    />
   </RinColumn>
 </template>
 
@@ -126,6 +150,10 @@ useTopbarPublicLink(() => ({
 
 .polls-status-select {
   width: 9.5rem;
+  flex-shrink: 0;
+}
+
+.polls-toolbar-actions {
   flex-shrink: 0;
 }
 </style>

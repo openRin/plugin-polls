@@ -1,7 +1,12 @@
 /** @jsxImportSource @openrin/jsx */
 import type { RinD1Database } from "@openrin/contracts";
 import type { SsrNode } from "@openrin/jsx";
-import { defineSsrPlugin, type SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import {
+  defineSsrPlugin,
+  PROSE_EMBEDS_EXTRAS_KEY,
+  type SsrLoadedProseEmbeds,
+  type SsrPageDefinition,
+} from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
 import { Column } from "@openrin/ui/ssr";
 import { getPollsCopy, getPollsNavLabel, registerPollsPublicI18n } from "./i18n/public.ts";
@@ -14,7 +19,16 @@ import {
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
 import { ensurePollsTables } from "./migrations.ts";
-import { assemblePolls, countPublicPolls, listPolls } from "./server/repository.ts";
+import { findRelatedEntriesForPolls } from "./server/related-entries.ts";
+import {
+  assemblePolls,
+  countPublicPolls,
+  fetchOptionsForPollIds,
+  listPolls,
+  type PollRow,
+  toPollDto,
+} from "./server/repository.ts";
+import { readPollsSettings, readPollsSettingsFromSiteHint } from "./server/settings.ts";
 import { renderPollCard } from "./ssr/poll-card.tsx";
 import { type PollsPageData, renderPollsArchive } from "./ssr/polls-view.tsx";
 
@@ -31,7 +45,27 @@ export type MirrorableSsrPageDefinition<TData> = SsrPageDefinition<TData> & {
   readonly mirrorPaths?: (ctx: MirrorPathsContext) => Promise<string[]>;
 };
 
+function readPermalinkFormatFromSite(siteLike: unknown): string | undefined {
+  if (!siteLike || typeof siteLike !== "object") return undefined;
+  const publicSettings = (siteLike as { publicSettings?: unknown }).publicSettings;
+  if (!publicSettings || typeof publicSettings !== "object") return undefined;
+  const raw = (publicSettings as Record<string, unknown>)["entries.config"];
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const fmt = (parsed as Record<string, unknown>).postPermalinkFormat;
+  return typeof fmt === "string" && fmt.trim() ? fmt.trim() : undefined;
+}
+
 export async function buildPollsMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
+  const settings = await readPollsSettings(ctx.db);
+  if (!settings.showPublicPage) return [];
   await ensurePollsTables(ctx.db);
   const total = await countPublicPolls(ctx.db);
   const totalPages = Math.min(
@@ -57,6 +91,10 @@ export const pollsSsrPlugin = defineSsrPlugin({
     ctx.onDispose(
       ssr.addNavItem(
         (site) => {
+          const settings = readPollsSettingsFromSiteHint(
+            site as unknown as Record<string, unknown>,
+          );
+          if (settings?.showPublicPage !== true) return null;
           const s = site as unknown as ThemeSiteViewModel;
           const locale = typeof s.locale === "string" ? s.locale : "zh-CN";
           return {
@@ -69,6 +107,54 @@ export const pollsSsrPlugin = defineSsrPlugin({
         },
         { order: 36 },
       ),
+    );
+
+    ctx.onDispose(
+      ssr.addProseEmbed("poll", {
+        async loadBatch({ db, keys }) {
+          const uniqueKeys = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
+          if (uniqueKeys.length === 0) return new Map<string, PollDTO>();
+          await ensurePollsTables(db);
+          const placeholders = uniqueKeys.map(() => "?").join(", ");
+          const rowsRes = await db
+            .prepare(
+              `SELECT id, slug, question, entry_slug, allow_multiple, status, expires_at, total_votes, created_at, updated_at
+               FROM polls
+               WHERE status IN ('active', 'closed') AND slug IN (${placeholders})`,
+            )
+            .bind(...uniqueKeys)
+            .all<PollRow>();
+          const rows = rowsRes.results ?? [];
+          if (rows.length === 0) return new Map<string, PollDTO>();
+          const optionsMap = await fetchOptionsForPollIds(
+            db,
+            rows.map((r) => Number(r.id)),
+          );
+          const result = new Map<string, PollDTO>();
+          for (const row of rows) {
+            result.set(row.slug, toPollDto(row, optionsMap.get(Number(row.id)) ?? []));
+          }
+          return result;
+        },
+        render({ data, site, renderIsland }) {
+          if (!data) return null;
+          const poll = data as PollDTO;
+          const siteView = site as unknown as ThemeSiteViewModel;
+          const locale = typeof siteView.locale === "string" ? siteView.locale : "zh-CN";
+          return (
+            <div class="rin-entry-polls rin-embed-poll" data-rin-polls-group="">
+              {renderPollCard(poll, locale)}
+              {
+                renderIsland({
+                  name: "polls:polls",
+                  hydrate: "idle",
+                  props: { ids: [poll.id], locale },
+                }) as SsrNode
+              }
+            </div>
+          );
+        },
+      }),
     );
 
     ctx.onDispose(
@@ -127,9 +213,14 @@ export const pollsSsrPlugin = defineSsrPlugin({
           model.extras && typeof model.extras === "object"
             ? (model.extras as Record<string, unknown>)
             : undefined;
-        const polls = Array.isArray(extras?.[POLLS_EXTRAS_KEY])
+        const rawPolls = Array.isArray(extras?.[POLLS_EXTRAS_KEY])
           ? (extras[POLLS_EXTRAS_KEY] as PollDTO[])
           : [];
+        const embeddedSlugs = new Set(
+          (extras?.[PROSE_EMBEDS_EXTRAS_KEY] as SsrLoadedProseEmbeds | undefined)?.keysByType
+            ?.poll ?? [],
+        );
+        const polls = rawPolls.filter((p) => !embeddedSlugs.has(p.slug));
         if (polls.length === 0) return null;
 
         const siteView = site as unknown as ThemeSiteViewModel;
@@ -157,6 +248,11 @@ export const pollsSsrPlugin = defineSsrPlugin({
       mirrorPaths: buildPollsMirrorPaths,
       match: matchPollsPath,
       async load({ db, url, preloadedSite }, params) {
+        const settings =
+          readPollsSettingsFromSiteHint(preloadedSite as unknown as Record<string, unknown>) ??
+          (await readPollsSettings(db));
+        if (!settings.showPublicPage) return null;
+
         await ensurePollsTables(db);
         const page = resolveRequestedPage(url, params);
         const result = await listPolls(db, {
@@ -164,8 +260,20 @@ export const pollsSsrPlugin = defineSsrPlugin({
           pageSize: PUBLIC_PAGE_SIZE,
           publicOnly: true,
         });
+        const siteView = preloadedSite as
+          | (ThemeSiteViewModel & { defaultLocale?: string })
+          | undefined;
+        const locale = typeof siteView?.locale === "string" ? siteView.locale : "zh-CN";
+        const defaultLocale =
+          typeof siteView?.defaultLocale === "string" ? siteView.defaultLocale : locale;
+        const permalinkFormat = readPermalinkFormatFromSite(preloadedSite);
+        const relatedBySlug = await findRelatedEntriesForPolls(db, result.items, {
+          locale,
+          defaultLocale,
+          permalinkFormat,
+        });
         return {
-          data: result,
+          data: { ...result, relatedBySlug },
           site: preloadedSite,
         };
       },

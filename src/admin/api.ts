@@ -1,5 +1,11 @@
 import { apiRequest, mutateJson } from "@openrin/admin-runtime";
-import type { PaginatedPollsResult, PollDTO, PollOptionInput, PollStatus } from "../lib/types.ts";
+import type {
+  PaginatedPollsResult,
+  PollDTO,
+  PollOptionInput,
+  PollStatus,
+  PollsSettings,
+} from "../lib/types.ts";
 
 const BASE = "/api/v1/admin/polls";
 
@@ -47,5 +53,13 @@ export const pollsApi = {
 
   remove(id: number): Promise<{ ok: boolean }> {
     return apiRequest<{ ok: boolean }>(`${BASE}/${id}`, { method: "DELETE" });
+  },
+
+  getSettings(): Promise<{ settings: PollsSettings }> {
+    return apiRequest<{ settings: PollsSettings }>(`${BASE}/settings`, { method: "GET" });
+  },
+
+  updateSettings(payload: PollsSettings): Promise<{ settings: PollsSettings }> {
+    return mutateJson<{ settings: PollsSettings }>("PUT", `${BASE}/settings`, payload);
   },
 };

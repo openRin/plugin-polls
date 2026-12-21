@@ -3,11 +3,11 @@ import { BarChart3 } from "lucide-vue-next";
 import { loadPollsAdminLocale } from "./i18n/admin-async.ts";
 import { POLLS_PLUGIN_ID } from "./lib/types.ts";
 
-const NAV_LABELS: Readonly<Record<string, string>> = {
-  en: "Post Polls",
-  "zh-CN": "文章互动投票",
-  "zh-TW": "文章互動投票",
-  ja: "記事アンケート投票",
+const EAGER_MESSAGES: Readonly<Record<string, { nav: string; insertIntoEntry: string }>> = {
+  en: { nav: "Post Polls", insertIntoEntry: "Insert poll" },
+  "zh-CN": { nav: "文章互动投票", insertIntoEntry: "插入投票" },
+  "zh-TW": { nav: "文章互動投票", insertIntoEntry: "插入投票" },
+  ja: { nav: "記事アンケート投票", insertIntoEntry: "投票を挿入" },
 };
 
 export const pollsAdminPlugin = defineAdminPlugin({
@@ -15,10 +15,17 @@ export const pollsAdminPlugin = defineAdminPlugin({
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
-    for (const [locale, label] of Object.entries(NAV_LABELS)) {
-      ctx.onDispose(admin.addMessages(locale, { polls: { nav: label } }));
+    for (const [locale, msgs] of Object.entries(EAGER_MESSAGES)) {
+      ctx.onDispose(admin.addMessages(locale, { polls: msgs }));
     }
     ctx.onDispose(admin.addLocaleLoader(loadPollsAdminLocale));
+    ctx.onDispose(
+      admin.addSlot("editor:toolbar", {
+        id: "polls:insert",
+        component: () => import("./admin/PollToolbarButton.vue"),
+        order: 25,
+      }),
+    );
     ctx.onDispose(
       admin.addRoute({
         path: "/polls",

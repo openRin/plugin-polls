@@ -1,9 +1,9 @@
 /** @jsxImportSource @openrin/jsx */
 import type { SsrNode } from "@openrin/jsx";
 import { Column, Icon, Row, Surface, Text } from "@openrin/ui/ssr";
-import { BarChart3, CheckCircle2, Clock } from "lucide";
+import { BarChart3, CheckCircle2, Clock, FileText } from "lucide";
 import { getPollsCopy } from "../i18n/public.ts";
-import { computeOptionPercent, type PollDTO } from "../lib/types.ts";
+import { computeOptionPercent, type PollDTO, type RelatedEntryLink } from "../lib/types.ts";
 
 function formatShortDate(iso: string): string {
   const ms = Date.parse(iso);
@@ -15,7 +15,11 @@ function formatTemplate(tpl: string, vars: Record<string, string | number>): str
   return tpl.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? ""));
 }
 
-export function renderPollCard(poll: PollDTO, locale: string): SsrNode {
+export function renderPollCard(
+  poll: PollDTO,
+  locale: string,
+  relatedEntries?: readonly RelatedEntryLink[],
+): SsrNode {
   const copy = getPollsCopy(locale);
   const inputType = poll.allowMultiple ? "checkbox" : "radio";
   const choiceLabel = poll.allowMultiple ? copy.multiChoice : copy.singleChoice;
@@ -162,6 +166,29 @@ export function renderPollCard(poll: PollDTO, locale: string): SsrNode {
             </div>
           </Row>
         </form>
+
+        {relatedEntries && relatedEntries.length > 0 ? (
+          <div class="rin-poll-related">
+            <span class="rin-poll-related-label">
+              <Icon icon={FileText} size={13} />
+              <span>{copy.relatedEntry}</span>
+            </span>
+            <div class="rin-poll-related-links">
+              {relatedEntries.map((entry, idx) => (
+                <>
+                  {idx > 0 ? (
+                    <span class="rin-poll-meta-sep" aria-hidden="true">
+                      ·
+                    </span>
+                  ) : null}
+                  <a key={entry.entryId} href={entry.href} class="rin-poll-related-link">
+                    {entry.title}
+                  </a>
+                </>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </Column>
     </Surface>
   );

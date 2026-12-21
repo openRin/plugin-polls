@@ -113,7 +113,11 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
         expiresAt: expiresAt ?? null,
         options: rawOptions,
       });
-      return { data: { item: created }, mutated: true, cacheScope: POLLS_CACHE_SCOPE };
+      return {
+        data: { item: created },
+        mutated: true,
+        cacheScope: `${POLLS_CACHE_SCOPE}|embed:poll:${created.slug}`,
+      };
     },
   },
   {
@@ -171,7 +175,11 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
       }
       const updated = await setPollStatus(db, id, "closed");
       if (!updated) return { data: { error: "Poll not found" }, isError: true };
-      return { data: { item: updated }, mutated: true, cacheScope: POLLS_CACHE_SCOPE };
+      return {
+        data: { item: updated },
+        mutated: true,
+        cacheScope: `${POLLS_CACHE_SCOPE}|embed:poll:${updated.slug}`,
+      };
     },
   },
 ];

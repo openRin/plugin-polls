@@ -7,16 +7,16 @@
       "devDependencies": {
         "@biomejs/biome": "^2.6.11",
         "@cloudflare/workers-types": "latest",
-        "@openrin/admin-runtime": "1.2.2",
-        "@openrin/admin-ui": "1.2.2",
-        "@openrin/contracts": "1.2.2",
-        "@openrin/core": "1.2.2",
-        "@openrin/i18n": "1.2.2",
-        "@openrin/jsx": "1.2.2",
-        "@openrin/plugin-kernel": "1.2.2",
-        "@openrin/server": "1.2.2",
-        "@openrin/theme-sdk": "1.2.2",
-        "@openrin/ui": "1.2.2",
+        "@openrin/admin-runtime": "1.2.4",
+        "@openrin/admin-ui": "1.2.4",
+        "@openrin/contracts": "1.2.4",
+        "@openrin/core": "1.2.4",
+        "@openrin/i18n": "1.2.4",
+        "@openrin/jsx": "1.2.4",
+        "@openrin/plugin-kernel": "1.2.4",
+        "@openrin/server": "1.2.4",
+        "@openrin/theme-sdk": "1.2.4",
+        "@openrin/ui": "1.2.4",
         "@types/bun": "latest",
         "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
@@ -24,16 +24,16 @@
         "vue": "^3.5.13",
       },
       "peerDependencies": {
-        "@openrin/admin-runtime": "^1.2.2",
-        "@openrin/admin-ui": "^1.2.2",
-        "@openrin/contracts": "^1.2.2",
-        "@openrin/core": "^1.2.2",
-        "@openrin/i18n": "^1.2.2",
-        "@openrin/jsx": "^1.2.2",
-        "@openrin/plugin-kernel": "^1.2.2",
-        "@openrin/server": "^1.2.2",
-        "@openrin/theme-sdk": "^1.2.2",
-        "@openrin/ui": "^1.2.2",
+        "@openrin/admin-runtime": "^1.2.4",
+        "@openrin/admin-ui": "^1.2.4",
+        "@openrin/contracts": "^1.2.4",
+        "@openrin/core": "^1.2.4",
+        "@openrin/i18n": "^1.2.4",
+        "@openrin/jsx": "^1.2.4",
+        "@openrin/plugin-kernel": "^1.2.4",
+        "@openrin/server": "^1.2.4",
+        "@openrin/theme-sdk": "^1.2.4",
+        "@openrin/ui": "^1.2.4",
         "lucide": "^1.0.0",
         "lucide-vue-next": "^1.0.0",
         "vue": "^3.5.0",
@@ -83,31 +83,31 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@openrin/admin-runtime": ["@openrin/admin-runtime@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/edge-core": "1.2.2", "@openrin/i18n": "1.2.2", "@openrin/plugin-kernel": "1.2.2", "@openrin/ui": "1.2.2" }, "peerDependencies": { "vue": "^3.5.0", "vue-router": "^5.0.0" } }, "sha512-xsePXYJpvGXqIrIXI73YJ3ZoyKMilZC0G7RPLk65FPa0h7NDdMhE2c2W+xJYBSpYLZZESEQXneVX93htgsMbDg=="],
+    "@openrin/admin-runtime": ["@openrin/admin-runtime@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/edge-core": "1.2.4", "@openrin/i18n": "1.2.4", "@openrin/plugin-kernel": "1.2.4", "@openrin/ui": "1.2.4" }, "peerDependencies": { "vue": "^3.5.0", "vue-router": "^5.0.0" } }, "sha512-EiAVKJjr0NlAhbpV6ALyHQFv6CHC4igkE0wfVSWrTLAjSYDO1H5CbRMojyLEfDwjRdD15gZTLuKHN4C5QVDJfQ=="],
 
-    "@openrin/admin-ui": ["@openrin/admin-ui@1.2.2", "", { "dependencies": { "@openrin/admin-runtime": "1.2.2", "@openrin/contracts": "1.2.2", "@openrin/edge-core": "1.2.2", "@openrin/plugin-kernel": "1.2.2", "@openrin/ui": "1.2.2", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0", "vue-router": "^5.0.0" } }, "sha512-hQlK0cwyux+ZX8wR09CXZEYDH/MoOf1TggzNxkaWRFBlSW6uP8lmxVCYXsUbZ/pwrtLyYhjPEwB1i4HL7tdqyg=="],
+    "@openrin/admin-ui": ["@openrin/admin-ui@1.2.4", "", { "dependencies": { "@openrin/admin-runtime": "1.2.4", "@openrin/contracts": "1.2.4", "@openrin/edge-core": "1.2.4", "@openrin/plugin-kernel": "1.2.4", "@openrin/ui": "1.2.4", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0", "vue-router": "^5.0.0" } }, "sha512-+OBawx53kdhcSftiCseGFBSJmBNo3Nz/j9GZOCcs1XIKXNbopS1pS+AGK9gy6750iCxNZFcPy86TLHKFwPwErA=="],
 
-    "@openrin/contracts": ["@openrin/contracts@1.2.2", "", {}, "sha512-1kCJWQrFJTIq+gvRI7OZCd20gZuqDFHQmxa65JGXQ9TYoQWXAPBHeRoaBtBBxdO+G5P3OWBUYAJjI5wH3W2hIg=="],
+    "@openrin/contracts": ["@openrin/contracts@1.2.4", "", {}, "sha512-tJ8XjDi3f2pm7oapfBwZfonkJALbDozL1D5gmpk0L516kgXGOj8sNTLiIaTAwthhLrbFNsxYpUiCZzj7L5XDAg=="],
 
-    "@openrin/core": ["@openrin/core@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/db": "1.2.2" } }, "sha512-uT4OfzWurCvNDbrwNgRsPbmfaIy4RP80albz/ICmvDOQluQg0Eo7ycrxG0t82kl1IKn5gBbHW6T5dPQBbwIQQA=="],
+    "@openrin/core": ["@openrin/core@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/db": "1.2.4" } }, "sha512-aYAKjxc4j+pD6iKdYAap42oU9iP0o0YMoWFYXPF82xpipOJ5Flldc8A2mfDvSo9FE5ZSZe7wvHP8HTJ5m2QImQ=="],
 
-    "@openrin/db": ["@openrin/db@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2" } }, "sha512-TYVpJ3mcYux3seVKpe2zkPSdvj5K4NGdOgL3rmZJJZziVgBXIx0kuBSfW4AFVDRSohpqIkJMYKjrdwQc9rFmpA=="],
+    "@openrin/db": ["@openrin/db@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4" } }, "sha512-lT3Av4YtpSaX1Pti5Qj06iPaOI5/LMJXidXmM2zqofIAK5rccuZVptC1TVfbrjvq3Y6Z527ywVbMO4WELwOrhQ=="],
 
-    "@openrin/edge-core": ["@openrin/edge-core@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/plugin-kernel": "1.2.2" } }, "sha512-agDNBbTOgEl9LLbvixjb8GT8UR47sXb2Ioe6sLOE848rjXaeKXCi2uNbpVrZ0BxGjtgYLzUYzeObBYuvycKDYA=="],
+    "@openrin/edge-core": ["@openrin/edge-core@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/plugin-kernel": "1.2.4" } }, "sha512-onDY6d+pqs/P7bzpRE0CEw52Yr9w/e4W7w0oCcdzUdf/uI0PksdKxNqKvybL45AOkMlqTILJlqIOxspPx/67pA=="],
 
-    "@openrin/i18n": ["@openrin/i18n@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2" } }, "sha512-agIMUcJBNYwVgwmhwlfGXr34mhUQAMzcsYNi6+caAmeMmoMh+hR51MYSm8LraJZplaJx7yAhyCpz0x6OexdE6A=="],
+    "@openrin/i18n": ["@openrin/i18n@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4" } }, "sha512-nF66mL+qq1pebgk1poIQpa96sijRj140UBc47L7NGyruaInObJrUY+FSmDGWO7Hv4ueC1HiG1oleeLgnauZyXQ=="],
 
-    "@openrin/jsx": ["@openrin/jsx@1.2.2", "", {}, "sha512-JwPsBfssnR3bgxbzWkwdFqyAVe8NxOZgfhS9g+VsgKnHKNeVJWKjt/XmSQmvbiftNjCaCg0SIa0mKI4gtJQ8ag=="],
+    "@openrin/jsx": ["@openrin/jsx@1.2.4", "", {}, "sha512-v15naoYfob/TZ8vPD8g2dGqLZ6VIbZa3sQTXm/hjWFJM+nDJYB6P5n6fkDzbLtl64Qqvt1vfXaIRl40lHdORDQ=="],
 
-    "@openrin/markdown": ["@openrin/markdown@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "marked": "^18.4.2" } }, "sha512-XQeO2nNinvuGERD0mTLkuTPAcfmHN36YWj7HGThrs4VFRmwTpYW+9hFWysb9keWDi3ROmiDxB4A7lr0hM789cA=="],
+    "@openrin/markdown": ["@openrin/markdown@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "marked": "^18.4.2" } }, "sha512-ovia4qAHs/sZycpYLgqINJA7j6YYMNE3ngjx3NBvt2xnLt3TKwoM/tZJ2rWAM0/rLY8UCYeflrBkXfXv7LZecQ=="],
 
-    "@openrin/plugin-kernel": ["@openrin/plugin-kernel@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2" } }, "sha512-IaGMXow4JJeULAUDMY5teu5o4ve245QvynjFNdm8YLDrjGMHJzr6oanFC4MjlvWPkgRFN3jojI0HZ6tlVT9e2w=="],
+    "@openrin/plugin-kernel": ["@openrin/plugin-kernel@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4" } }, "sha512-jyrrDkgJRRufHWSr3tYcZUIjm9owOe/Y05Q5czbDUfRGmuGVL0W9YGxj6VaqDWJiB4gpI4RL4Qe/h0kZXZYoTA=="],
 
-    "@openrin/server": ["@openrin/server@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/core": "1.2.2", "@openrin/db": "1.2.2", "@openrin/edge-core": "1.2.2", "@openrin/i18n": "1.2.2", "@openrin/markdown": "1.2.2", "@openrin/plugin-kernel": "1.2.2", "@openrin/theme-sdk": "1.2.2" } }, "sha512-G3O3EwEjLfaDWPzJ5ubP8IrJfTKK9zb0ZgvGG6Ja19EG+iaYoZkAShBUuyReB67PZuocNA2zJQvvvO/Xmmsdnw=="],
+    "@openrin/server": ["@openrin/server@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/core": "1.2.4", "@openrin/db": "1.2.4", "@openrin/edge-core": "1.2.4", "@openrin/i18n": "1.2.4", "@openrin/markdown": "1.2.4", "@openrin/plugin-kernel": "1.2.4", "@openrin/theme-sdk": "1.2.4" } }, "sha512-TqD1we+zctulDU6n6lK4sgjTpKQa0KByQGAbkGMiVROBLoTMdEEkBZSnI5cB/wIb6vSmgav7teeYVb31/HIzYQ=="],
 
-    "@openrin/theme-sdk": ["@openrin/theme-sdk@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/i18n": "1.2.2", "@openrin/jsx": "1.2.2", "@openrin/ui": "1.2.2" } }, "sha512-33KGluxSD7TQac0dluBQO0P3Ft5edPonKpdodXhVK6lqzE/QwgMYGd3mBVTcBUTekYNX5GqAbTMFoY8AB6KiqA=="],
+    "@openrin/theme-sdk": ["@openrin/theme-sdk@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/i18n": "1.2.4", "@openrin/jsx": "1.2.4", "@openrin/ui": "1.2.4" } }, "sha512-tl9KsinjzGXcbstwyyKNEo69huJxsbENH3dZFTOets9QNOwIuPeFEP76ZgRWAsrUUFILglTL/fGd8XPfHhUC4w=="],
 
-    "@openrin/ui": ["@openrin/ui@1.2.2", "", { "dependencies": { "@openrin/contracts": "1.2.2", "@openrin/jsx": "1.2.2", "lucide": "^1.0.0", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0" }, "optionalPeers": ["vue"] }, "sha512-IAmPZV7S6dw2opAY6/uafasr/J0JnIFgTEuzFPDJIunm0LRwkXqlpkCwxpvEYAOHyErqAOkWDwoqqm8tnGM8AA=="],
+    "@openrin/ui": ["@openrin/ui@1.2.4", "", { "dependencies": { "@openrin/contracts": "1.2.4", "@openrin/jsx": "1.2.4", "lucide": "^1.0.0", "lucide-vue-next": "^1.0.0" }, "peerDependencies": { "vue": "^3.5.0" }, "optionalPeers": ["vue"] }, "sha512-PlbHXUq2rU+08liofiZMgll+KdUjKpAkELXVy452C/u+BxHankw1zrYvkTYc4SOhp3hUxw1tAv5UaMvT2bb0fg=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 

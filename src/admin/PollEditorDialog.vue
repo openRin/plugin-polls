@@ -34,7 +34,6 @@ const { t } = useAdminI18n();
 
 const question = ref("");
 const slug = ref("");
-const entrySlug = ref("");
 const allowMultiple = ref(false);
 const status = ref<PollStatus>("active");
 const expiresAtLocal = ref("");
@@ -75,7 +74,6 @@ watch(
     if (!isOpen) return;
     question.value = editing?.question ?? "";
     slug.value = editing?.slug ?? "";
-    entrySlug.value = editing?.entrySlug ?? "";
     allowMultiple.value = editing ? editing.allowMultiple : false;
     status.value = editing?.status ?? "active";
     expiresAtLocal.value = toLocalDatetimeInput(editing?.expiresAt ?? null);
@@ -122,7 +120,6 @@ function handleSubmit(): void {
   emit("submit", {
     question: question.value.trim(),
     slug: slug.value.trim() || undefined,
-    entrySlug: entrySlug.value.trim() || null,
     allowMultiple: allowMultiple.value,
     status: status.value,
     expiresAt,
@@ -187,12 +184,6 @@ function handleSubmit(): void {
             </RinButton>
           </RinRow>
         </RinColumn>
-
-        <RinInput
-          v-model="entrySlug"
-          :label="t('polls.entrySlugLabel')"
-          :placeholder="t('polls.entrySlugPlaceholder')"
-        />
 
         <RinInput
           v-model="slug"
