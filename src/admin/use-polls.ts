@@ -45,8 +45,7 @@ export function usePollsAdmin() {
   }
 
   function handleStatusChange(next: string | number): void {
-    statusFilter.value =
-      next === "active" || next === "closed" || next === "draft" ? next : "";
+    statusFilter.value = next === "active" || next === "closed" || next === "draft" ? next : "";
     void loadPolls(1);
   }
 

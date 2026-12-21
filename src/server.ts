@@ -41,9 +41,7 @@ export const pollsServerPlugin = defineServerPlugin({
     ctx.onDispose(
       router.route("/v1/admin/polls", createPollsAdminRoutes(() => dbService.raw) as never),
     );
-    ctx.onDispose(
-      router.route("/v1/polls", createPollsPublicRoutes(() => dbService.raw) as never),
-    );
+    ctx.onDispose(router.route("/v1/polls", createPollsPublicRoutes(() => dbService.raw) as never));
   },
 });
 

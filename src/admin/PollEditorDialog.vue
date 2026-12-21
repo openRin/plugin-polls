@@ -11,12 +11,7 @@ import {
 } from "@openrin/ui";
 import { Plus, Trash2 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import {
-  MAX_POLL_OPTIONS,
-  MIN_POLL_OPTIONS,
-  type PollDTO,
-  type PollStatus,
-} from "../lib/types.ts";
+import { MAX_POLL_OPTIONS, MIN_POLL_OPTIONS, type PollDTO, type PollStatus } from "../lib/types.ts";
 import type { PollPayload } from "./api.ts";
 
 interface EditableOption {

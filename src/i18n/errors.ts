@@ -73,10 +73,7 @@ declare module "@openrin/i18n" {
   interface ServerErrorKeyRegistry extends Record<PollsServerErrorKey, true> {}
 }
 
-export const POLLS_SERVER_ERRORS: Record<
-  SupportedLocale,
-  Record<PollsServerErrorKey, string>
-> = {
+export const POLLS_SERVER_ERRORS: Record<SupportedLocale, Record<PollsServerErrorKey, string>> = {
   en: ERRORS_EN,
   "zh-CN": ERRORS_ZH_CN,
   "zh-TW": ERRORS_ZH_TW,

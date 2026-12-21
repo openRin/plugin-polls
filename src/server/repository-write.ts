@@ -37,7 +37,16 @@ export async function createPoll(
        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
        RETURNING id`,
     )
-    .bind(cleanSlug, input.question.trim(), cleanEntrySlug, allowMultiple, status, expiresAt, now, now)
+    .bind(
+      cleanSlug,
+      input.question.trim(),
+      cleanEntrySlug,
+      allowMultiple,
+      status,
+      expiresAt,
+      now,
+      now,
+    )
     .first<{ id: number }>();
   const pollId = Number(inserted?.id ?? 0);
 
@@ -83,10 +92,18 @@ export async function updatePoll(
         : null
       : existing.entrySlug;
   const nextAllowMultiple =
-    input.allowMultiple !== undefined ? (input.allowMultiple ? 1 : 0) : existing.allowMultiple ? 1 : 0;
+    input.allowMultiple !== undefined
+      ? input.allowMultiple
+        ? 1
+        : 0
+      : existing.allowMultiple
+        ? 1
+        : 0;
   const nextStatus: PollStatus = input.status ?? existing.status;
   const nextExpiresAt =
-    input.expiresAt !== undefined ? (normalizeExpiresAt(input.expiresAt) ?? null) : existing.expiresAt;
+    input.expiresAt !== undefined
+      ? (normalizeExpiresAt(input.expiresAt) ?? null)
+      : existing.expiresAt;
 
   const stmts: RinD1PreparedStatement[] = [
     db
@@ -95,7 +112,16 @@ export async function updatePoll(
          SET slug = ?, question = ?, entry_slug = ?, allow_multiple = ?, status = ?, expires_at = ?, updated_at = ?
          WHERE id = ?`,
       )
-      .bind(nextSlug, nextQuestion, nextEntrySlug, nextAllowMultiple, nextStatus, nextExpiresAt, now, id),
+      .bind(
+        nextSlug,
+        nextQuestion,
+        nextEntrySlug,
+        nextAllowMultiple,
+        nextStatus,
+        nextExpiresAt,
+        now,
+        id,
+      ),
   ];
 
   if (input.options) {
@@ -109,7 +135,9 @@ export async function updatePoll(
         keptIds.add(opt.id);
         stmts.push(
           db
-            .prepare("UPDATE poll_options SET label = ?, sort_order = ? WHERE id = ? AND poll_id = ?")
+            .prepare(
+              "UPDATE poll_options SET label = ?, sort_order = ? WHERE id = ? AND poll_id = ?",
+            )
             .bind(label, idx, opt.id, id),
         );
       } else {
@@ -126,7 +154,9 @@ export async function updatePoll(
     for (const oldOpt of existing.options) {
       if (!keptIds.has(oldOpt.id)) {
         stmts.push(
-          db.prepare("DELETE FROM poll_votes WHERE poll_id = ? AND option_id = ?").bind(id, oldOpt.id),
+          db
+            .prepare("DELETE FROM poll_votes WHERE poll_id = ? AND option_id = ?")
+            .bind(id, oldOpt.id),
           db.prepare("DELETE FROM poll_options WHERE id = ? AND poll_id = ?").bind(oldOpt.id, id),
         );
       }

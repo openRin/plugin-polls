@@ -82,7 +82,7 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     await ensurePollsTables(db);
     const input = c.req.valid<CreatePollInput>("json");
     const expiresAt = assertValidExpiresAt(input.expiresAt);
-    let created;
+    let created: Awaited<ReturnType<typeof createPoll>>;
     try {
       created = await createPoll(db, { ...input, expiresAt });
     } catch (err) {
@@ -101,7 +101,7 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
     const id = parsePollId(c.req.param("id"));
     const input = c.req.valid<UpdatePollInput>("json");
     const expiresAt = assertValidExpiresAt(input.expiresAt);
-    let updated;
+    let updated: Awaited<ReturnType<typeof updatePoll>>;
     try {
       updated = await updatePoll(db, id, { ...input, expiresAt });
     } catch (err) {

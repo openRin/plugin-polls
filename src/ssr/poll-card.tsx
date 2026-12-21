@@ -66,6 +66,7 @@ export function renderPollCard(poll: PollDTO, locale: string): SsrNode {
         </Row>
 
         <form class="rin-poll-form" data-rin-poll-form="">
+          {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: both group and radiogroup roles support aria-labelledby */}
           <div
             class="rin-poll-options"
             role={poll.allowMultiple ? "group" : "radiogroup"}
