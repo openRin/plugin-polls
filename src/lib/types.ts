@@ -3,6 +3,44 @@ import { type InferOutput, v } from "@openrin/contracts";
 export const POLLS_PLUGIN_ID = "polls";
 export const POLLS_CACHE_SCOPE = "plugin:polls";
 export const POLLS_EXTRAS_KEY = "polls";
+export const POLLS_SETTINGS_KEY = "polls.settings";
+
+export interface PollsSettings {
+  showPublicPage: boolean;
+}
+
+export const DEFAULT_POLLS_SETTINGS: PollsSettings = {
+  showPublicPage: false,
+};
+
+export const PollsSettingsSchema = v.object({
+  showPublicPage: v.boolean(),
+});
+
+export function parsePollsSettings(raw: unknown): PollsSettings {
+  let candidate: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      candidate = JSON.parse(raw);
+    } catch {
+      return { ...DEFAULT_POLLS_SETTINGS };
+    }
+  }
+  if (!candidate || typeof candidate !== "object") {
+    return { ...DEFAULT_POLLS_SETTINGS };
+  }
+  const obj = candidate as Record<string, unknown>;
+  return {
+    showPublicPage: obj.showPublicPage === true,
+  };
+}
+
+export interface RelatedEntryLink {
+  entryId: number;
+  slug: string;
+  title: string;
+  href: string;
+}
 
 export const MIN_POLL_OPTIONS = 2;
 export const MAX_POLL_OPTIONS = 8;

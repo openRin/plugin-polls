@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-runtime";
-import { RinBadge, RinButton, RinColumn, RinRow } from "@openrin/ui";
-import { ChevronDown, ChevronUp, Lock, Pencil, Play, Trash2 } from "lucide-vue-next";
+import { toastApiError, useAdminI18n } from "@openrin/admin-runtime";
+import { RinBadge, RinButton, RinColumn, RinRow, toast } from "@openrin/ui";
+import { ChevronDown, ChevronUp, Copy, Lock, Pencil, Play, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { computeOptionPercent, type PollDTO } from "../lib/types.ts";
 
@@ -31,6 +31,17 @@ const statusLabel = computed(() => {
   return t("polls.statusClosed");
 });
 
+const shortcode = computed(() => `[[poll:${props.poll.slug}]]`);
+
+async function copyShortcode(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(shortcode.value);
+    toast.success(t("polls.shortcodeCopied"));
+  } catch (err) {
+    toastApiError(err, t("polls.copyShortcode"));
+  }
+}
+
 const expiryLabel = computed(() => {
   if (!props.poll.expiresAt) return "";
   const ms = Date.parse(props.poll.expiresAt);
@@ -55,13 +66,19 @@ const expiryLabel = computed(() => {
           <span aria-hidden="true">·</span>
           <span>{{ props.poll.allowMultiple ? t("polls.multiChoice") : t("polls.singleChoice") }}</span>
           <span aria-hidden="true">·</span>
-          <span>
-            {{
-              props.poll.entrySlug
-                ? t("polls.targetEntry", { slug: props.poll.entrySlug })
-                : t("polls.standalone")
-            }}
-          </span>
+          <button
+            type="button"
+            class="poll-shortcode-btn"
+            :title="t('polls.copyShortcode')"
+            @click="copyShortcode"
+          >
+            <span>{{ shortcode }}</span>
+            <Copy :size="12" />
+          </button>
+          <template v-if="props.poll.entrySlug">
+            <span aria-hidden="true">·</span>
+            <span>{{ t("polls.targetEntry", { slug: props.poll.entrySlug }) }}</span>
+          </template>
           <template v-if="expiryLabel">
             <span aria-hidden="true">·</span>
             <span>{{ expiryLabel }}</span>
@@ -166,6 +183,28 @@ const expiryLabel = computed(() => {
   font-size: 0.75rem;
   color: var(--rin-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.poll-shortcode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--rin-border);
+  border-radius: var(--rin-radius-sm, 0.375rem);
+  background: var(--rin-surface);
+  color: var(--rin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    border-color: var(--rin-accent);
+    color: var(--rin-accent);
+  }
 }
 
 .poll-row-actions {

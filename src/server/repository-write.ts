@@ -189,13 +189,16 @@ export async function setPollStatus(
   return getPollById(db, id);
 }
 
-export async function deletePoll(db: RinD1Database, id: number): Promise<boolean> {
-  const existing = await db.prepare("SELECT id FROM polls WHERE id = ? LIMIT 1").bind(id).first();
-  if (!existing) return false;
+export async function deletePoll(db: RinD1Database, id: number): Promise<string | null> {
+  const existing = await db
+    .prepare("SELECT id, slug FROM polls WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ id: number; slug: string }>();
+  if (!existing) return null;
   await db.batch([
     db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").bind(id),
     db.prepare("DELETE FROM poll_options WHERE poll_id = ?").bind(id),
     db.prepare("DELETE FROM polls WHERE id = ?").bind(id),
   ]);
-  return true;
+  return existing.slug;
 }
