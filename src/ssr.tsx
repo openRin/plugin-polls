@@ -136,9 +136,9 @@ export const pollsSsrPlugin = defineSsrPlugin({
           }
           return result;
         },
-        render({ data, site, renderIsland }) {
-          if (!data) return null;
-          const poll = data as PollDTO;
+        render({ key, data, site, renderIsland }) {
+          const poll = data instanceof Map ? (data.get(key) as PollDTO | undefined) : undefined;
+          if (!poll) return null;
           const siteView = site as unknown as ThemeSiteViewModel;
           const locale = typeof siteView.locale === "string" ? siteView.locale : "zh-CN";
           return (

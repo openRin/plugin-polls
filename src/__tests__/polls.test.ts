@@ -735,10 +735,19 @@ describe("SSR plugin & island helper", () => {
     })) as Map<string, unknown>;
     expect(loadedEmbeds.size).toBe(1);
     expect(loadedEmbeds.has(inlinePoll.slug)).toBe(true);
+    expect(
+      embedProvider.render({
+        key: "missing-slug",
+        data: loadedEmbeds,
+        site: { locale: "en" },
+        model: {},
+        renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+      }),
+    ).toBeNull();
     const embedHtml = renderNode(
       embedProvider.render({
         key: inlinePoll.slug,
-        data: loadedEmbeds.get(inlinePoll.slug),
+        data: loadedEmbeds,
         site: { locale: "en" },
         model: {},
         renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
