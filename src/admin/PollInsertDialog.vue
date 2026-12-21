@@ -76,7 +76,9 @@ function statusLabel(status: PollDTO["status"]): string {
         <form class="poll-picker-search" @submit.prevent="loadList">
           <RinInput
             v-model="query"
+            type="search"
             :placeholder="t('polls.searchPlaceholder')"
+            :aria-label="t('polls.searchPlaceholder')"
             @update:model-value="loadList"
           />
         </form>
