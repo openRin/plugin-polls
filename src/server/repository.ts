@@ -180,10 +180,10 @@ export async function countPublicPolls(db: RinD1Database): Promise<number> {
   return Number(row?.cnt ?? 0);
 }
 
-export { createPoll, deletePoll, setPollStatus, updatePoll } from "./repository-write.ts";
 export {
   type CastVoteOutcome,
   castPollVote,
   getPollResultsByIds,
   getVotedOptionIds,
 } from "./repository-votes.ts";
+export { createPoll, deletePoll, setPollStatus, updatePoll } from "./repository-write.ts";

@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { jsx, renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import manifest from "../../rin.plugin.json" with { type: "json" };
+import { hydratePollResults } from "../island.ts";
 import { computePollVoterHash, extractClientIp } from "../lib/hash.ts";
 import { buildPollsHref, matchPollsPath } from "../lib/paths.ts";
 import {
@@ -14,9 +16,7 @@ import {
   POLLS_EXTRAS_KEY,
   PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
-import { hydratePollResults } from "../island.ts";
 import { ensurePollsTables, POLLS_MIGRATIONS } from "../migrations.ts";
-import { pollsServerPlugin } from "../server.ts";
 import { POLLS_MCP_TOOLS } from "../server/mcp-tools.ts";
 import {
   castPollVote,
@@ -30,12 +30,12 @@ import {
 } from "../server/repository.ts";
 import { createPollsAdminRoutes } from "../server/routes-admin.ts";
 import { createPollsPublicRoutes } from "../server/routes-public.ts";
+import { pollsServerPlugin } from "../server.ts";
 import {
   buildPollsMirrorPaths,
   type MirrorableSsrPageDefinition,
   pollsSsrPlugin,
 } from "../ssr.tsx";
-import manifest from "../../rin.plugin.json" with { type: "json" };
 
 function createSqliteD1(): { db: RinD1Database; raw: Database } {
   const raw = new Database(":memory:");
@@ -223,7 +223,11 @@ describe("repository CRUD & voting integrity", () => {
     // Update preserves vote count on existing option and appends new option
     const updated = await updatePoll(db, single.id, {
       question: "Favorite JS runtime?",
-      options: [{ id: opt1, label: "Cloudflare Workers" }, { id: opt2, label: "Bun" }, { label: "Deno" }],
+      options: [
+        { id: opt1, label: "Cloudflare Workers" },
+        { id: opt2, label: "Bun" },
+        { label: "Deno" },
+      ],
     });
     expect(updated?.question).toBe("Favorite JS runtime?");
     expect(updated?.options).toHaveLength(3);
@@ -303,8 +307,8 @@ describe("HTTP routes & MCP tools", () => {
       rawDb: db,
       user: { id: 1, role: "admin", permissions: ["site:manage"] },
     };
-    const wrapFetch = (router: typeof adminRouter, vars: Record<string, unknown>) =>
-      (req: Request) => {
+    const wrapFetch =
+      (router: typeof adminRouter, vars: Record<string, unknown>) => (req: Request) => {
         const res = router.fetch(req, { DB: db } as never, undefined);
         return res;
       };
@@ -400,10 +404,12 @@ describe("HTTP routes & MCP tools", () => {
     const byName = new Map(POLLS_MCP_TOOLS.map((t) => [t.name, t]));
     const mcpCtx = { rawDb: db } as never;
 
-    const createRes = await byName.get("create_poll")!.execute(
-      { question: "MCP poll?", options: ["Alpha", "Beta"], entrySlug: "mcp-guide" },
-      mcpCtx,
-    );
+    const createRes = await byName
+      .get("create_poll")!
+      .execute(
+        { question: "MCP poll?", options: ["Alpha", "Beta"], entrySlug: "mcp-guide" },
+        mcpCtx,
+      );
     expect(createRes.mutated).toBe(true);
     expect(createRes.cacheScope).toBe(POLLS_CACHE_SCOPE);
     const mcpId = (createRes.data as { item: { id: number } }).item.id;
@@ -482,7 +488,10 @@ describe("SSR plugin & island helper", () => {
     expect(batchContributor).not.toBeNull();
     const contrib = batchContributor!({
       db,
-      params: { subQuery: "(SELECT id FROM entries WHERE slug = ? LIMIT 1)", bindArgs: ["hello-world"] },
+      params: {
+        subQuery: "(SELECT id FROM entries WHERE slug = ? LIMIT 1)",
+        bindArgs: ["hello-world"],
+      },
     });
     expect(contrib).not.toBeNull();
     const batchResults = await db.batch(contrib!.statements);
@@ -507,7 +516,11 @@ describe("SSR plugin & island helper", () => {
     const archivePage = pages.get("polls")!;
     expect(archivePage.pluginId).toBe("polls");
     const loaded = await archivePage.load(
-      { db, url: new URL("https://example.com/polls/page/2"), preloadedSite: { locale: "zh-CN" } } as never,
+      {
+        db,
+        url: new URL("https://example.com/polls/page/2"),
+        preloadedSite: { locale: "zh-CN" },
+      } as never,
       { page: "2" },
     );
     expect(loaded).not.toBeNull();

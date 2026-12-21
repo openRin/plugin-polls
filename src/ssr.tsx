@@ -8,9 +8,9 @@ import { getPollsCopy, getPollsNavLabel, registerPollsPublicI18n } from "./i18n/
 import { buildPollsMirrorPathsForLocales, matchPollsPath } from "./lib/paths.ts";
 import {
   MAX_MIRROR_PAGES,
-  type PollDTO,
   POLLS_EXTRAS_KEY,
   POLLS_PLUGIN_ID,
+  type PollDTO,
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
 import { ensurePollsTables } from "./migrations.ts";
@@ -139,11 +139,13 @@ export const pollsSsrPlugin = defineSsrPlugin({
         return (
           <Column gap={4} class="rin-entry-polls" data-rin-polls-group="">
             {polls.map((poll) => renderPollCard(poll, locale))}
-            {renderIsland({
-              name: "polls:polls",
-              hydrate: "idle",
-              props: { ids, locale },
-            }) as SsrNode}
+            {
+              renderIsland({
+                name: "polls:polls",
+                hydrate: "idle",
+                props: { ids, locale },
+              }) as SsrNode
+            }
           </Column>
         );
       }),

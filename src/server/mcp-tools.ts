@@ -62,7 +62,10 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
       properties: {
         question: { type: "string", description: "Poll question text" },
         slug: { type: "string", description: "Optional unique URL slug" },
-        entrySlug: { type: "string", description: "Optional target post slug to embed after prose" },
+        entrySlug: {
+          type: "string",
+          description: "Optional target post slug to embed after prose",
+        },
         allowMultiple: { type: "boolean", description: "Allow selecting multiple options" },
         status: {
           type: "string",

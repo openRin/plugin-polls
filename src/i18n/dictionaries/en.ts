@@ -43,7 +43,7 @@ export const pollsAdmin = {
     edit: "Edit",
     delete: "Delete",
     deleteTitle: "Delete poll?",
-    deleteConfirm: "This will permanently delete \"{question}\" and all its votes.",
+    deleteConfirm: 'This will permanently delete "{question}" and all its votes.',
     deleted: "Poll deleted",
     minOptionsHint: "At least 2 non-empty options are required.",
     showBreakdown: "Results",
