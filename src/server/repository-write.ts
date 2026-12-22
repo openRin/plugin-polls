@@ -99,7 +99,10 @@ export async function updatePoll(
       : existing.allowMultiple
         ? 1
         : 0;
-  const nextStatus: PollStatus = input.status ?? existing.status;
+  const nextStatus: PollStatus =
+    input.status === "closed" && existing.status === "draft"
+      ? "draft"
+      : (input.status ?? existing.status);
   const nextExpiresAt =
     input.expiresAt !== undefined
       ? (normalizeExpiresAt(input.expiresAt) ?? null)
@@ -152,11 +155,8 @@ export async function updatePoll(
     }
 
     for (const oldOpt of existing.options) {
-      if (!keptIds.has(oldOpt.id)) {
+      if (!keptIds.has(oldOpt.id) && oldOpt.voteCount === 0 && existing.status === "draft") {
         stmts.push(
-          db
-            .prepare("DELETE FROM poll_votes WHERE poll_id = ? AND option_id = ?")
-            .bind(id, oldOpt.id),
           db.prepare("DELETE FROM poll_options WHERE id = ? AND poll_id = ?").bind(oldOpt.id, id),
         );
       }
@@ -182,8 +182,10 @@ export async function setPollStatus(
 ): Promise<PollDTO | null> {
   const now = new Date().toISOString();
   const res = await db
-    .prepare("UPDATE polls SET status = ?, updated_at = ? WHERE id = ? RETURNING id")
-    .bind(status, now, id)
+    .prepare(
+      "UPDATE polls SET status = ?, updated_at = ? WHERE id = ? AND (status != 'draft' OR ? != 'closed') RETURNING id",
+    )
+    .bind(status, now, id, status)
     .first<{ id: number }>();
   if (!res) return null;
   return getPollById(db, id);

@@ -132,13 +132,21 @@ export async function castPollVote(
   }
 
   const now = new Date().toISOString();
+  const isMultiSubmit = uniqueIds.length > 1 ? 1 : 0;
   const stmts: RinD1PreparedStatement[] = uniqueIds.map((oid) =>
     db
       .prepare(
-        `INSERT OR IGNORE INTO poll_votes (poll_id, option_id, voter_hash, created_at)
-         VALUES (?, ?, ?, ?)`,
+        `INSERT INTO poll_votes (poll_id, option_id, voter_hash, created_at)
+         SELECT ?, ?, ?, ?
+         FROM polls p
+         WHERE p.id = ?
+           AND p.status = 'active'
+           AND (p.expires_at IS NULL OR p.expires_at > ?)
+           AND (? = 0 OR p.allow_multiple = 1)
+           AND EXISTS (SELECT 1 FROM poll_options o WHERE o.id = ? AND o.poll_id = p.id)
+           AND (p.allow_multiple = 1 OR NOT EXISTS (SELECT 1 FROM poll_votes v WHERE v.poll_id = p.id AND v.voter_hash = ?))`,
       )
-      .bind(pollId, oid, voterHash, now),
+      .bind(pollId, oid, voterHash, now, pollId, now, isMultiSubmit, oid, voterHash),
   );
   stmts.push(
     db
@@ -164,7 +172,28 @@ export async function castPollVote(
       .bind(now, pollId),
   );
 
-  await db.batch(stmts);
+  const results = await db.batch(stmts);
+  let insertedRows = 0;
+  for (let i = 0; i < uniqueIds.length; i += 1) {
+    insertedRows += Number(
+      (results[i] as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0,
+    );
+  }
+  if (insertedRows < uniqueIds.length) {
+    const latest = await getPollById(db, pollId);
+    if (!latest) return { ok: false, reason: "not_found" };
+    if (latest.status === "draft") return { ok: false, reason: "draft" };
+    if (latest.status === "closed") return { ok: false, reason: "closed" };
+    if (isPollExpired(latest.expiresAt)) return { ok: false, reason: "expired" };
+    if (!latest.allowMultiple && uniqueIds.length > 1) {
+      return { ok: false, reason: "single_choice_only" };
+    }
+    const latestOptIds = new Set(latest.options.map((o) => o.id));
+    if (uniqueIds.some((oid) => !latestOptIds.has(oid))) {
+      return { ok: false, reason: "invalid_option" };
+    }
+    return { ok: false, reason: "already_voted" };
+  }
 
   const [updatedPoll, votedMap] = await Promise.all([
     getPollById(db, pollId),

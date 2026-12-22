@@ -307,6 +307,31 @@ describe("repository CRUD & voting integrity", () => {
     expect(batchResults).toHaveLength(1);
     expect(batchResults[0]?.votedOptionIds).toEqual([opt1]);
 
+    // Draft poll cannot be closed into public visibility via setPollStatus or updatePoll
+    expect(await setPollStatus(db, draft.id, "closed")).toBeNull();
+    const draftAfterUpdate = await updatePoll(db, draft.id, { status: "closed" });
+    expect(draftAfterUpdate?.status).toBe("draft");
+
+    // Removing a voted option on an active poll preserves the option and vote history
+    const afterAttemptedDrop = await updatePoll(db, single.id, {
+      options: [{ id: opt2, label: "Bun" }],
+    });
+    expect(afterAttemptedDrop?.options.some((o) => o.id === opt1)).toBe(true);
+    expect(afterAttemptedDrop?.totalVotes).toBe(1);
+
+    // Concurrent single-choice vote submissions on an active poll accept at most one ballot
+    const racePoll = await createPoll(db, {
+      question: "Race test poll",
+      options: [{ label: "Left" }, { label: "Right" }],
+    });
+    const raceVoter = await computePollVoterHash("203.0.113.99", "RaceUA", racePoll.id);
+    const raceResults = await Promise.all([
+      castPollVote(db, racePoll.id, [racePoll.options[0]!.id], raceVoter),
+      castPollVote(db, racePoll.id, [racePoll.options[1]!.id], raceVoter),
+    ]);
+    expect(raceResults.filter((r) => r.ok)).toHaveLength(1);
+    expect(raceResults.filter((r) => !r.ok)).toHaveLength(1);
+
     // Delete removes poll completely and returns deleted slug
     expect(await deletePoll(db, draft.id)).toBe(draft.slug);
     expect(await deletePoll(db, draft.id)).toBeNull();
