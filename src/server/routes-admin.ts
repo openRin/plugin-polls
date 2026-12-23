@@ -15,7 +15,7 @@ import {
   type UpdatePollInput,
   UpdatePollSchema,
 } from "../lib/types.ts";
-import { ensurePollsTables } from "../migrations.ts";
+import { ensurePollsTables, withPollsSchema } from "../migrations.ts";
 import {
   createPoll,
   deletePoll,
@@ -60,12 +60,13 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
 
   app.get("/", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const page = Number(c.req.query("page") ?? "1") || 1;
     const pageSize = Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
     const status = parseStatusFilter(c.req.query("status"));
     const query = c.req.query("q") ?? "";
-    const result = await listPolls(db, { page, pageSize, status, query });
+    const result = await withPollsSchema(db, () =>
+      listPolls(db, { page, pageSize, status, query }),
+    );
     return c.json(result);
   });
 
@@ -84,18 +85,17 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
 
   app.get("/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const id = parsePollId(c.req.param("id"));
-    const item = await getPollById(db, id);
+    const item = await withPollsSchema(db, () => getPollById(db, id));
     if (!item) throw new AppError("NOT_FOUND", 404, "polls.notFound");
     return c.json({ item });
   });
 
   app.post("/", validateJson(CreatePollSchema, "polls.invalidPayload"), async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const input = c.req.valid<CreatePollInput>("json");
     const expiresAt = assertValidExpiresAt(input.expiresAt);
+    await ensurePollsTables(db);
     let created: Awaited<ReturnType<typeof createPoll>>;
     try {
       created = await createPoll(db, { ...input, expiresAt });
@@ -110,11 +110,10 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
 
   app.put("/:id", validateJson(UpdatePollSchema, "polls.invalidPayload"), async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const id = parsePollId(c.req.param("id"));
     const input = c.req.valid<UpdatePollInput>("json");
     const expiresAt = assertValidExpiresAt(input.expiresAt);
-    const existing = await getPollById(db, id);
+    const existing = await withPollsSchema(db, () => getPollById(db, id));
     if (!existing) throw new AppError("NOT_FOUND", 404, "polls.notFound");
     let updated: Awaited<ReturnType<typeof updatePoll>>;
     try {
@@ -131,27 +130,24 @@ export function createPollsAdminRoutes(getDb: () => RinD1Database) {
 
   app.post("/:id/close", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const id = parsePollId(c.req.param("id"));
-    const updated = await setPollStatus(db, id, "closed");
+    const updated = await withPollsSchema(db, () => setPollStatus(db, id, "closed"));
     if (!updated) throw new AppError("NOT_FOUND", 404, "polls.notFound");
     return c.json({ item: updated });
   });
 
   app.post("/:id/reopen", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const id = parsePollId(c.req.param("id"));
-    const updated = await setPollStatus(db, id, "active");
+    const updated = await withPollsSchema(db, () => setPollStatus(db, id, "active"));
     if (!updated) throw new AppError("NOT_FOUND", 404, "polls.notFound");
     return c.json({ item: updated });
   });
 
   app.delete("/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensurePollsTables(db);
     const id = parsePollId(c.req.param("id"));
-    const deletedSlug = await deletePoll(db, id);
+    const deletedSlug = await withPollsSchema(db, () => deletePoll(db, id));
     if (!deletedSlug) throw new AppError("NOT_FOUND", 404, "polls.notFound");
     return c.json({ ok: true });
   });

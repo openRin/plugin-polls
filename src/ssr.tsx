@@ -18,7 +18,7 @@ import {
   type PollDTO,
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
-import { ensurePollsTables } from "./migrations.ts";
+import { withPollsSchema } from "./migrations.ts";
 import { findRelatedEntriesForPolls } from "./server/related-entries.ts";
 import {
   assemblePolls,
@@ -66,8 +66,7 @@ function readPermalinkFormatFromSite(siteLike: unknown): string | undefined {
 export async function buildPollsMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
   const settings = await readPollsSettings(ctx.db);
   if (!settings.showPublicPage) return [];
-  await ensurePollsTables(ctx.db);
-  const total = await countPublicPolls(ctx.db);
+  const total = await withPollsSchema(ctx.db, () => countPublicPolls(ctx.db));
   const totalPages = Math.min(
     MAX_MIRROR_PAGES,
     Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
@@ -114,27 +113,28 @@ export const pollsSsrPlugin = defineSsrPlugin({
         async loadBatch({ db, keys }) {
           const uniqueKeys = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
           if (uniqueKeys.length === 0) return new Map<string, PollDTO>();
-          await ensurePollsTables(db);
-          const placeholders = uniqueKeys.map(() => "?").join(", ");
-          const rowsRes = await db
-            .prepare(
-              `SELECT id, slug, question, entry_slug, allow_multiple, status, expires_at, total_votes, created_at, updated_at
-               FROM polls
-               WHERE status IN ('active', 'closed') AND slug IN (${placeholders})`,
-            )
-            .bind(...uniqueKeys)
-            .all<PollRow>();
-          const rows = rowsRes.results ?? [];
-          if (rows.length === 0) return new Map<string, PollDTO>();
-          const optionsMap = await fetchOptionsForPollIds(
-            db,
-            rows.map((r) => Number(r.id)),
-          );
-          const result = new Map<string, PollDTO>();
-          for (const row of rows) {
-            result.set(row.slug, toPollDto(row, optionsMap.get(Number(row.id)) ?? []));
-          }
-          return result;
+          return withPollsSchema(db, async () => {
+            const placeholders = uniqueKeys.map(() => "?").join(", ");
+            const rowsRes = await db
+              .prepare(
+                `SELECT id, slug, question, entry_slug, allow_multiple, status, expires_at, total_votes, created_at, updated_at
+                 FROM polls
+                 WHERE status IN ('active', 'closed') AND slug IN (${placeholders})`,
+              )
+              .bind(...uniqueKeys)
+              .all<PollRow>();
+            const rows = rowsRes.results ?? [];
+            if (rows.length === 0) return new Map<string, PollDTO>();
+            const optionsMap = await fetchOptionsForPollIds(
+              db,
+              rows.map((r) => Number(r.id)),
+            );
+            const result = new Map<string, PollDTO>();
+            for (const row of rows) {
+              result.set(row.slug, toPollDto(row, optionsMap.get(Number(row.id)) ?? []));
+            }
+            return result;
+          });
         },
         render({ key, data, site, renderIsland }) {
           const poll = data instanceof Map ? (data.get(key) as PollDTO | undefined) : undefined;
@@ -253,13 +253,14 @@ export const pollsSsrPlugin = defineSsrPlugin({
           (await readPollsSettings(db));
         if (!settings.showPublicPage) return null;
 
-        await ensurePollsTables(db);
         const page = resolveRequestedPage(url, params);
-        const result = await listPolls(db, {
-          page,
-          pageSize: PUBLIC_PAGE_SIZE,
-          publicOnly: true,
-        });
+        const result = await withPollsSchema(db, () =>
+          listPolls(db, {
+            page,
+            pageSize: PUBLIC_PAGE_SIZE,
+            publicOnly: true,
+          }),
+        );
         const siteView = preloadedSite as
           | (ThemeSiteViewModel & { defaultLocale?: string })
           | undefined;
