@@ -70,4 +70,25 @@ export async function ensurePollsTables(db: RinD1Database): Promise<void> {
   return task;
 }
 
+export function isMissingPollsSchemaError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth += 1) {
+    const msg = current instanceof Error ? current.message : String(current);
+    if (/no such (?:table|column)/i.test(msg)) return true;
+    if (!(current instanceof Error)) break;
+    current = current.cause;
+  }
+  return false;
+}
+
+export async function withPollsSchema<T>(db: RinD1Database, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingPollsSchemaError(err)) throw err;
+    await ensurePollsTables(db);
+    return fn();
+  }
+}
+
 export default POLLS_MIGRATIONS;

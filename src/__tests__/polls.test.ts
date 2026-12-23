@@ -10,6 +10,7 @@ import {
   type SsrPageDefinition,
   type SsrProseEmbedProvider,
 } from "@openrin/plugin-kernel/ssr";
+import { handleAppError } from "@openrin/server/errors";
 import manifest from "../../rin.plugin.json" with { type: "json" };
 import { pollsAdminPlugin } from "../admin.ts";
 import { hydratePollResults } from "../island.ts";
@@ -36,7 +37,7 @@ import {
   updatePoll,
 } from "../server/repository.ts";
 import { createPollsAdminRoutes } from "../server/routes-admin.ts";
-import { createPollsPublicRoutes } from "../server/routes-public.ts";
+import { createPollsPublicRoutes, isD1ReadOnlyOrQuotaError } from "../server/routes-public.ts";
 import { readPollsSettings, writePollsSettings } from "../server/settings.ts";
 import { pollsServerPlugin } from "../server.ts";
 import {
@@ -961,5 +962,421 @@ describe("SSR plugin & island helper", () => {
     expect(typeof toolbar!.def.component).toBe("object");
     expect(toolbar!.def.component).not.toBeNull();
     expect(typeof toolbar!.def.component).not.toBe("function");
+  });
+});
+
+function createInstrumentedD1(
+  options: { base?: { db: RinD1Database; raw: Database }; failWriteError?: Error } = {},
+): {
+  db: RinD1Database;
+  raw: Database;
+  ddlOrPragmaSqls: string[];
+} {
+  const { db, raw } = options.base ?? createSqliteD1();
+  const ddlOrPragmaSqls: string[] = [];
+  const ddlOrPragmaRe = /^\s*(CREATE|ALTER|DROP|PRAGMA)\b/i;
+  const writeRe = /^\s*(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|REPLACE)\b/i;
+
+  const wrapStmt = (inner: RinD1PreparedStatement, sql: string): RinD1PreparedStatement => {
+    const isDdlOrPragma = ddlOrPragmaRe.test(sql);
+    const isWrite = writeRe.test(sql);
+    const wrapped = {
+      _inner: inner,
+      _sql: sql,
+      _isDdlOrPragma: isDdlOrPragma,
+      _isWrite: isWrite,
+      bind(...args: unknown[]) {
+        return wrapStmt(inner.bind(...args), sql);
+      },
+      async first<T = Record<string, unknown>>() {
+        if (isDdlOrPragma) ddlOrPragmaSqls.push(sql);
+        if (isWrite && options.failWriteError) throw options.failWriteError;
+        return inner.first<T>();
+      },
+      async all<T = Record<string, unknown>>() {
+        if (isDdlOrPragma) ddlOrPragmaSqls.push(sql);
+        if (isWrite && options.failWriteError) throw options.failWriteError;
+        return inner.all<T>();
+      },
+      async run() {
+        if (isDdlOrPragma) ddlOrPragmaSqls.push(sql);
+        if (isWrite && options.failWriteError) throw options.failWriteError;
+        return inner.run();
+      },
+    };
+    return wrapped as unknown as RinD1PreparedStatement;
+  };
+
+  const instrumentedDb = {
+    prepare: (sql: string) => wrapStmt(db.prepare(sql), sql),
+    async batch(statements: RinD1PreparedStatement[]) {
+      for (const s of statements) {
+        const meta = s as unknown as {
+          _sql?: string;
+          _isDdlOrPragma?: boolean;
+          _isWrite?: boolean;
+        };
+        if (meta._isDdlOrPragma && meta._sql) ddlOrPragmaSqls.push(meta._sql);
+        if (meta._isWrite && options.failWriteError) throw options.failWriteError;
+      }
+      return db.batch(
+        statements.map((s) => (s as unknown as { _inner?: RinD1PreparedStatement })._inner ?? s),
+      );
+    },
+  } as unknown as RinD1Database;
+
+  return { db: instrumentedDb, raw, ddlOrPragmaSqls };
+}
+
+function createSsrHarness() {
+  const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
+  const embeds = new Map<string, SsrProseEmbedProvider>();
+  pollsSsrPlugin.apply(
+    {
+      require() {
+        return {
+          addNavItem: () => () => {},
+          addProseEmbed: (type: string, provider: SsrProseEmbedProvider) => {
+            embeds.set(type, provider);
+            return () => {};
+          },
+          extendPageBatch: () => () => {},
+          addSlot: () => () => {},
+          addPage: (def: SsrPageDefinition<unknown>) => {
+            pages.set(def.id, def as MirrorableSsrPageDefinition<unknown>);
+            return () => {};
+          },
+        };
+      },
+      onDispose: () => {},
+    } as never,
+    {} as never,
+  );
+  return { pages, embeds };
+}
+
+describe("lazy schema fallback & D1 write-quota resilience", () => {
+  test("read paths and warm votes execute 0 CREATE/PRAGMA statements when tables already exist", async () => {
+    const base = createSqliteD1();
+    await ensurePollsTables(base.db);
+    base.raw.exec(`
+      CREATE TABLE site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    await writePollsSettings(base.db, { showPublicPage: true });
+    const created = await createPoll(base.db, {
+      slug: "warm-schema-poll",
+      question: "Zero DDL on read?",
+      options: [{ label: "Yes" }, { label: "Definitely" }],
+    });
+
+    // Wrap base.raw in a brand-new db identity so WeakSet cache from ensurePollsTables(base.db) is bypassed.
+    const { db: warmDb, ddlOrPragmaSqls } = createInstrumentedD1({ base });
+    const publicRouter = createPollsPublicRoutes(() => warmDb);
+
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = new Router<{
+      Variables: {
+        rawDb: RinD1Database;
+        user: { id: number; role: string; permissions: string[] };
+      };
+    }>();
+    adminApp.use("*", async (c, next) => {
+      c.set("rawDb", warmDb);
+      c.set("user", { id: 1, role: "admin", permissions: ["site:manage"] });
+      await next();
+    });
+    adminApp.route("/", createPollsAdminRoutes(() => warmDb) as never);
+
+    expect(
+      (
+        await publicRouter.fetch(
+          makeTestRequest("https://example.com/"),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await publicRouter.fetch(
+          makeTestRequest(`https://example.com/${created.id}`),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await publicRouter.fetch(
+          makeTestRequest(`https://example.com/results?ids=${created.id}`),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await publicRouter.fetch(
+          makeTestRequest(`https://example.com/${created.id}/vote`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.77" },
+            body: JSON.stringify({ optionIds: [created.options[0]!.id] }),
+          }),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await adminApp.fetch(
+          makeTestRequest("https://example.com/"),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await adminApp.fetch(
+          makeTestRequest(`https://example.com/${created.id}`),
+          { DB: warmDb } as never,
+          undefined,
+        )
+      ).status,
+    ).toBe(200);
+
+    const { pages, embeds } = createSsrHarness();
+    const loadedSsr = await pages.get("polls")!.load(
+      {
+        db: warmDb,
+        url: new URL("https://example.com/polls"),
+        preloadedSite: {
+          locale: "en",
+          publicSettings: { [POLLS_SETTINGS_KEY]: { showPublicPage: true } },
+        },
+      } as never,
+      { page: "1" },
+    );
+    expect(loadedSsr).not.toBeNull();
+    const mirrorPaths = await buildPollsMirrorPaths({
+      db: warmDb,
+      locales: ["zh-CN"],
+      defaultLocale: "zh-CN",
+    });
+    expect(mirrorPaths).toContain("/polls");
+    const loadedEmbed = (await embeds.get("poll")!.loadBatch!({
+      db: warmDb,
+      keys: [created.slug],
+      locale: "en",
+    })) as Map<string, unknown>;
+    expect(loadedEmbed.size).toBe(1);
+
+    const byName = new Map(POLLS_MCP_TOOLS.map((t) => [t.name, t]));
+    const mcpList = await byName.get("list_polls")!.execute({}, { rawDb: warmDb } as never);
+    expect((mcpList.data as { items: unknown[] }).items).toHaveLength(1);
+    const mcpResults = await byName
+      .get("get_poll_results")!
+      .execute({ id: created.id }, { rawDb: warmDb } as never);
+    expect((mcpResults.data as { id: number }).id).toBe(created.id);
+
+    expect(ddlOrPragmaSqls).toHaveLength(0);
+  });
+
+  test("read paths auto-initialize schema lazily when polls tables are missing", async () => {
+    const { Router } = await import("@openrin/contracts/router");
+    const wrapPublic = (db: RinD1Database) => {
+      const app = new Router();
+      app.onError(handleAppError as never);
+      app.route("/", createPollsPublicRoutes(() => db) as never);
+      return app;
+    };
+
+    // 1. Public GET /
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ items: [], total: 0 });
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+
+    // 2. Public GET /:id
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/1"));
+      expect(res.status).toBe(404);
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+
+    // 3. Public GET /results?ids=1
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/results?ids=1"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ items: [] });
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+
+    // 4. SSR loader, mirrorPaths, and prose embed
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const { pages } = createSsrHarness();
+      const loaded = await pages.get("polls")!.load(
+        {
+          db,
+          url: new URL("https://example.com/polls"),
+          preloadedSite: {
+            locale: "en",
+            publicSettings: { [POLLS_SETTINGS_KEY]: { showPublicPage: true } },
+          },
+        } as never,
+        { page: "1" },
+      );
+      expect(loaded).not.toBeNull();
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+    {
+      const { db, raw, ddlOrPragmaSqls } = createInstrumentedD1();
+      raw.exec(`
+        CREATE TABLE site_settings (
+          key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          is_public INTEGER DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+      `);
+      await writePollsSettings(db, { showPublicPage: true });
+      const paths = await buildPollsMirrorPaths({ db, locales: ["zh-CN"], defaultLocale: "zh-CN" });
+      expect(paths).toEqual(["/polls"]);
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const { embeds } = createSsrHarness();
+      const batch = (await embeds.get("poll")!.loadBatch!({
+        db,
+        keys: ["nonexistent"],
+        locale: "en",
+      })) as Map<string, unknown>;
+      expect(batch.size).toBe(0);
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+
+    // 5. MCP list_polls and get_poll_results
+    const byName = new Map(POLLS_MCP_TOOLS.map((t) => [t.name, t]));
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const listRes = await byName.get("list_polls")!.execute({}, { rawDb: db } as never);
+      expect((listRes.data as { items: unknown[] }).items).toEqual([]);
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const getRes = await byName
+        .get("get_poll_results")!
+        .execute({ id: 1 }, { rawDb: db } as never);
+      expect(getRes.isError).toBe(true);
+      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("POST /:id/vote returns 503 + X-Rin-Degraded: d1-write-quota on D1 read-only/quota errors", async () => {
+    expect(isD1ReadOnlyOrQuotaError(new Error("D1_ERROR: daily row write limit exceeded"))).toBe(
+      true,
+    );
+    expect(
+      isD1ReadOnlyOrQuotaError(new Error("SQLITE_READONLY: attempt to write a readonly database")),
+    ).toBe(true);
+    expect(isD1ReadOnlyOrQuotaError(new Error("database is read-only"))).toBe(true);
+    expect(isD1ReadOnlyOrQuotaError(new Error("D1_ERROR: Storage quota exceeded"))).toBe(true);
+    expect(isD1ReadOnlyOrQuotaError(new Error("UNIQUE constraint failed: poll_votes"))).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(new Error("no such table: polls"))).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(new Error("unexpected socket timeout"))).toBe(false);
+
+    const base = createSqliteD1();
+    await ensurePollsTables(base.db);
+    const created = await createPoll(base.db, {
+      question: "Quota resilience?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+
+    const quotaErrors = [
+      new Error("D1_ERROR: daily row write limit exceeded"),
+      new Error("SQLITE_READONLY: attempt to write a readonly database"),
+      new Error("database is read-only"),
+    ];
+
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      for (const writeErr of quotaErrors) {
+        const readOnlyBase = {
+          prepare: (sql: string) => base.db.prepare(sql),
+          batch: async () => {
+            throw writeErr;
+          },
+        } as unknown as RinD1Database;
+        const { db: roDb } = createInstrumentedD1({
+          base: { db: readOnlyBase, raw: base.raw },
+          failWriteError: writeErr,
+        });
+        const publicRouter = createPollsPublicRoutes(() => roDb);
+        const res = await publicRouter.fetch(
+          makeTestRequest(`https://example.com/${created.id}/vote`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "cf-connecting-ip": "203.0.113.55",
+              "user-agent": "BunTest/1.0",
+            },
+            body: JSON.stringify({ optionIds: [created.options[0]!.id] }),
+          }),
+          { DB: roDb } as never,
+          undefined,
+        );
+        expect(res.status).toBe(503);
+        expect(res.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+        expect(res.headers.get("Cache-Control")).toBe("no-store");
+        const body = (await res.json()) as {
+          degraded?: boolean;
+          error?: { code?: string; messageKey?: string };
+        };
+        expect(body.degraded).toBe(true);
+        expect(body.error?.messageKey).toBe("polls.writeUnavailable");
+      }
+
+      // Unrelated errors must not be masked as 503 degraded
+      const unexpectedBase = {
+        prepare: (sql: string) => base.db.prepare(sql),
+        batch: async () => {
+          throw new Error("unexpected socket reset");
+        },
+      } as unknown as RinD1Database;
+      const publicRouter = createPollsPublicRoutes(() => unexpectedBase);
+      const errRes = await publicRouter.fetch(
+        makeTestRequest(`https://example.com/${created.id}/vote`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "cf-connecting-ip": "203.0.113.56",
+            "user-agent": "BunTest/1.0",
+          },
+          body: JSON.stringify({ optionIds: [created.options[0]!.id] }),
+        }),
+        { DB: unexpectedBase } as never,
+        undefined,
+      );
+      expect(errRes.status).toBe(500);
+      expect(errRes.headers.get("X-Rin-Degraded")).toBeNull();
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });

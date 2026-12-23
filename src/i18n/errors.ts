@@ -15,6 +15,7 @@ const ERRORS_EN = {
   "polls.draft": "This poll is not published yet",
   "polls.alreadyVoted": "You have already voted in this poll",
   "polls.invalidExpiresAt": "Expiration time must be a valid date/time",
+  "polls.writeUnavailable": "Polls are temporarily read-only; your vote could not be recorded",
 } as const;
 
 export type PollsServerErrorKey = keyof typeof ERRORS_EN;
@@ -32,6 +33,7 @@ const ERRORS_ZH_CN = {
   "polls.draft": "该投票尚未发布",
   "polls.alreadyVoted": "你已经参与过该投票",
   "polls.invalidExpiresAt": "截止时间格式无效",
+  "polls.writeUnavailable": "投票服务暂时处于只读状态，未能记录本次投票",
 } as const;
 
 const ERRORS_ZH_TW = {
@@ -47,6 +49,7 @@ const ERRORS_ZH_TW = {
   "polls.draft": "該投票尚未發佈",
   "polls.alreadyVoted": "你已經參與過該投票",
   "polls.invalidExpiresAt": "截止時間格式無效",
+  "polls.writeUnavailable": "投票服務暫時處於唯讀狀態，未能記錄本次投票",
 } as const;
 
 const ERRORS_JA = {
@@ -62,6 +65,7 @@ const ERRORS_JA = {
   "polls.draft": "この投票はまだ公開されていません",
   "polls.alreadyVoted": "この投票には既に投票済みです",
   "polls.invalidExpiresAt": "締切日時の形式が無効です",
+  "polls.writeUnavailable": "投票機能は現在読み取り専用のため、投票を記録できませんでした",
 } as const;
 
 type _AssertZhCn = AssertExactFlatKeys<typeof ERRORS_EN, typeof ERRORS_ZH_CN>;

@@ -8,7 +8,7 @@ import {
   POLLS_CACHE_SCOPE,
   type PollStatus,
 } from "../lib/types.ts";
-import { ensurePollsTables } from "../migrations.ts";
+import { ensurePollsTables, withPollsSchema } from "../migrations.ts";
 import { createPoll, getPollById, listPolls, setPollStatus } from "./repository.ts";
 
 function parseStatusArg(raw: unknown): PollStatus | null {
@@ -38,18 +38,19 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) return { data: { error: "Database unavailable" }, isError: true };
-      await ensurePollsTables(db);
       const rawPage = Number(args.page ?? 1);
       const rawSize = Number(args.pageSize ?? ADMIN_PAGE_SIZE);
-      const result = await listPolls(db, {
-        page: Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1,
-        pageSize:
-          Number.isFinite(rawSize) && rawSize > 0
-            ? Math.min(50, Math.floor(rawSize))
-            : ADMIN_PAGE_SIZE,
-        status: parseStatusArg(args.status),
-        entrySlug: typeof args.entrySlug === "string" ? args.entrySlug.trim() || null : null,
-      });
+      const result = await withPollsSchema(db, () =>
+        listPolls(db, {
+          page: Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1,
+          pageSize:
+            Number.isFinite(rawSize) && rawSize > 0
+              ? Math.min(50, Math.floor(rawSize))
+              : ADMIN_PAGE_SIZE,
+          status: parseStatusArg(args.status),
+          entrySlug: typeof args.entrySlug === "string" ? args.entrySlug.trim() || null : null,
+        }),
+      );
       return { data: result };
     },
   },
@@ -87,7 +88,6 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) return { data: { error: "Database unavailable" }, isError: true };
-      await ensurePollsTables(db);
       const question = typeof args.question === "string" ? args.question.trim() : "";
       const rawOptions = Array.isArray(args.options)
         ? args.options
@@ -104,6 +104,7 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
       if (expiresAtRaw && expiresAt === undefined) {
         return { data: { error: "Invalid expiresAt timestamp" }, isError: true };
       }
+      await ensurePollsTables(db);
       const created = await createPoll(db, {
         question,
         slug: typeof args.slug === "string" ? args.slug : undefined,
@@ -135,12 +136,11 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) return { data: { error: "Database unavailable" }, isError: true };
-      await ensurePollsTables(db);
       const id = Number(args.id);
       if (!Number.isInteger(id) || id <= 0) {
         return { data: { error: "Invalid poll ID" }, isError: true };
       }
-      const poll = await getPollById(db, id);
+      const poll = await withPollsSchema(db, () => getPollById(db, id));
       if (!poll) return { data: { error: "Poll not found" }, isError: true };
       return {
         data: {
@@ -168,12 +168,11 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) return { data: { error: "Database unavailable" }, isError: true };
-      await ensurePollsTables(db);
       const id = Number(args.id);
       if (!Number.isInteger(id) || id <= 0) {
         return { data: { error: "Invalid poll ID" }, isError: true };
       }
-      const updated = await setPollStatus(db, id, "closed");
+      const updated = await withPollsSchema(db, () => setPollStatus(db, id, "closed"));
       if (!updated) return { data: { error: "Poll not found" }, isError: true };
       return {
         data: { item: updated },
