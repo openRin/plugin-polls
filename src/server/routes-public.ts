@@ -13,7 +13,11 @@ import {
   type VotePollInput,
   VotePollSchema,
 } from "../lib/types.ts";
-import { withPollsSchema } from "../migrations.ts";
+import {
+  isMissingPollsSchemaError,
+  withPollsReadFallback,
+  withPollsSchema,
+} from "../migrations.ts";
 import {
   castPollVote,
   getPollById,
@@ -63,6 +67,38 @@ function parseIdsParam(raw: string | undefined): number[] {
   return [...out];
 }
 
+const AUTH_SIGNING_SECRET_KEY = "auth.signing_secret";
+
+async function resolveVoterHashSalt(
+  db: RinD1Database,
+  env: { JWT_SECRET?: string; SITE_ORIGIN?: string } | undefined,
+): Promise<string | undefined> {
+  const envSecret = env?.JWT_SECRET?.trim();
+  if (envSecret) return envSecret;
+  try {
+    const row = await db
+      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
+      .bind(AUTH_SIGNING_SECRET_KEY)
+      .first<{ value_json?: string }>();
+    if (row?.value_json) {
+      const parsed = JSON.parse(row.value_json) as unknown;
+      if (typeof parsed === "string" && parsed.trim()) {
+        return parsed.trim();
+      }
+      if (parsed && typeof parsed === "object") {
+        const secret = (parsed as { secret?: unknown }).secret;
+        if (typeof secret === "string" && secret.trim()) return secret.trim();
+      }
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError) && !isMissingPollsSchemaError(err)) {
+      throw err;
+    }
+  }
+  const siteOrigin = env?.SITE_ORIGIN?.trim();
+  return siteOrigin || undefined;
+}
+
 export function createPollsPublicRoutes(getDb: () => RinD1Database) {
   registerPollsServerErrors();
   const app = new Router<ServerEnv>();
@@ -74,13 +110,15 @@ export function createPollsPublicRoutes(getDb: () => RinD1Database) {
     const pageSize = Math.min(MAX_PUBLIC_PAGE_SIZE, requestedSize);
     const entrySlug = c.req.query("entrySlug")?.trim() || null;
 
-    const result = await withPollsSchema(db, () =>
-      listPolls(db, {
-        page,
-        pageSize,
-        publicOnly: true,
-        entrySlug,
-      }),
+    const result = await withPollsReadFallback(
+      () =>
+        listPolls(db, {
+          page,
+          pageSize,
+          publicOnly: true,
+          entrySlug,
+        }),
+      { items: [], total: 0, page: 1, pageSize },
     );
     c.header("Cache-Control", "public, max-age=30, s-maxage=60");
     return c.json(result);
@@ -95,27 +133,32 @@ export function createPollsPublicRoutes(getDb: () => RinD1Database) {
     }
     const ip = extractClientIp(c.req.raw.headers);
     const ua = c.req.header("user-agent") ?? "";
+    const salt = await resolveVoterHashSalt(db, c.env);
     const voterMap = new Map<number, string>();
     await Promise.all(
       ids.map(async (id) => {
-        voterMap.set(id, await computePollVoterHash(ip, ua, id));
+        voterMap.set(id, await computePollVoterHash(ip, ua, id, salt));
       }),
     );
-    const items = await withPollsSchema(db, () => getPollResultsByIds(db, ids, voterMap));
+    const items = await withPollsReadFallback(() => getPollResultsByIds(db, ids, voterMap), []);
     return c.json({ items });
   });
 
   app.get("/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
     const id = parsePollId(c.req.param("id"));
-    const poll = await withPollsSchema(db, () => getPollById(db, id));
+    const poll = await withPollsReadFallback(() => getPollById(db, id), null);
     if (!poll || poll.status === "draft") {
       throw new AppError("NOT_FOUND", 404, "polls.notFound");
     }
     const ip = extractClientIp(c.req.raw.headers);
     const ua = c.req.header("user-agent") ?? "";
-    const voterHash = await computePollVoterHash(ip, ua, id);
-    const votedMap = await withPollsSchema(db, () => getVotedOptionIds(db, [id], voterHash));
+    const salt = await resolveVoterHashSalt(db, c.env);
+    const voterHash = await computePollVoterHash(ip, ua, id, salt);
+    const votedMap = await withPollsReadFallback(
+      () => getVotedOptionIds(db, [id], voterHash),
+      new Map<number, number[]>(),
+    );
     c.header("Cache-Control", "no-store");
     return c.json({
       item: poll,
@@ -136,7 +179,8 @@ export function createPollsPublicRoutes(getDb: () => RinD1Database) {
       const input = c.req.valid<VotePollInput>("json");
       const ip = extractClientIp(c.req.raw.headers);
       const ua = c.req.header("user-agent") ?? "";
-      const voterHash = await computePollVoterHash(ip, ua, id);
+      const salt = await resolveVoterHashSalt(db, c.env);
+      const voterHash = await computePollVoterHash(ip, ua, id, salt);
 
       let outcome: Awaited<ReturnType<typeof castPollVote>>;
       try {

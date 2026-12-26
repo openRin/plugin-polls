@@ -109,6 +109,7 @@ describe("manifest & docs parity", () => {
   test("manifest matches manifestVersion 2 contract", () => {
     expect(manifest.manifestVersion).toBe(2);
     expect(manifest.id).toBe("polls");
+    expect(manifest.affectsPublicSite).toBe(true);
     expect(manifest.islands.polls).toBe("./src/island.ts");
     expect(manifest.serverCapabilities.routes).toEqual(["/v1/admin/polls", "/v1/polls"]);
     expect(manifest.serverCapabilities.publicReadRoutes).toEqual(["/v1/polls"]);
@@ -162,23 +163,37 @@ describe("manifest & docs parity", () => {
 });
 
 describe("hashing & paths", () => {
-  test("voter hash is deterministic SHA-256 hex without raw IP", async () => {
+  test("voter hash is deterministic SHA-256 hex without raw IP and mixes optional salt", async () => {
     const hash1 = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 7);
     const hash2 = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 7);
     const hashOtherPoll = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 8);
+    const hashBlankSalt = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 7, "   ");
+    const hashSaltedA = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 7, "secret-a");
+    const hashSaltedB = await computePollVoterHash("203.0.113.42", "TestAgent/1.0", 7, "secret-b");
     expect(hash1).toBe(hash2);
+    expect(hash1).toBe(hashBlankSalt);
     expect(hash1).not.toBe(hashOtherPoll);
+    expect(hashSaltedA).not.toBe(hash1);
+    expect(hashSaltedA).not.toBe(hashSaltedB);
+    expect(hashSaltedA).toMatch(/^[a-f0-9]{64}$/);
+    expect(hashSaltedA).not.toContain("203.0.113.42");
+    expect(hashSaltedA).not.toContain("secret-a");
     expect(hash1).toMatch(/^[a-f0-9]{64}$/);
     expect(hash1).not.toContain("203.0.113.42");
   });
 
-  test("extractClientIp prioritizes cf-connecting-ip then x-forwarded-for", () => {
+  test("extractClientIp trusts cf-connecting-ip and ignores x-forwarded-for unless opted in", () => {
     expect(
       extractClientIp(
         new Headers({ "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "5.6.7.8, 9.0.0.1" }),
       ),
     ).toBe("1.2.3.4");
-    expect(extractClientIp(new Headers({ "x-forwarded-for": "5.6.7.8, 9.0.0.1" }))).toBe("5.6.7.8");
+    expect(extractClientIp(new Headers({ "x-forwarded-for": "5.6.7.8, 9.0.0.1" }))).toBe("anon");
+    expect(
+      extractClientIp(new Headers({ "x-forwarded-for": "5.6.7.8, 9.0.0.1" }), {
+        trustForwardedFor: true,
+      }),
+    ).toBe("5.6.7.8");
     expect(extractClientIp(new Headers())).toBe("anon");
   });
 
@@ -353,7 +368,7 @@ describe("HTTP routes & MCP tools", () => {
       user: { id: 1, role: "admin", permissions: ["site:manage"] },
     };
     const wrapFetch =
-      (router: typeof adminRouter, vars: Record<string, unknown>) => (req: Request) => {
+      (router: typeof adminRouter, _vars: Record<string, unknown>) => (req: Request) => {
         const res = router.fetch(req, { DB: db } as never, undefined);
         return res;
       };
@@ -1189,12 +1204,28 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
     expect(ddlOrPragmaSqls).toHaveLength(0);
   });
 
-  test("read paths auto-initialize schema lazily when polls tables are missing", async () => {
+  test("GET/SSR/embed/mirror/admin-GET paths return empty/404 with 0 DDL/PRAGMA on cold missing schema", async () => {
     const { Router } = await import("@openrin/contracts/router");
     const wrapPublic = (db: RinD1Database) => {
       const app = new Router();
       app.onError(handleAppError as never);
       app.route("/", createPollsPublicRoutes(() => db) as never);
+      return app;
+    };
+    const wrapAdmin = (db: RinD1Database) => {
+      const app = new Router<{
+        Variables: {
+          rawDb: RinD1Database;
+          user: { id: number; role: string; permissions: string[] };
+        };
+      }>();
+      app.onError(handleAppError as never);
+      app.use("*", async (c, next) => {
+        c.set("rawDb", db);
+        c.set("user", { id: 1, role: "admin", permissions: ["site:manage"] });
+        await next();
+      });
+      app.route("/", createPollsAdminRoutes(() => db) as never);
       return app;
     };
 
@@ -1203,8 +1234,8 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
       const { db, ddlOrPragmaSqls } = createInstrumentedD1();
       const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/"));
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ items: [], total: 0 });
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect(await res.json()).toMatchObject({ items: [], total: 0, page: 1 });
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
 
     // 2. Public GET /:id
@@ -1212,7 +1243,7 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
       const { db, ddlOrPragmaSqls } = createInstrumentedD1();
       const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/1"));
       expect(res.status).toBe(404);
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
 
     // 3. Public GET /results?ids=1
@@ -1221,7 +1252,7 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
       const res = await wrapPublic(db).fetch(makeTestRequest("https://example.com/results?ids=1"));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ items: [] });
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
 
     // 4. SSR loader, mirrorPaths, and prose embed
@@ -1240,7 +1271,9 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
         { page: "1" },
       );
       expect(loaded).not.toBeNull();
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect((loaded!.data as { items: unknown[]; total: number }).items).toEqual([]);
+      expect((loaded!.data as { items: unknown[]; total: number }).total).toBe(0);
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
     {
       const { db, raw, ddlOrPragmaSqls } = createInstrumentedD1();
@@ -1255,7 +1288,7 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
       await writePollsSettings(db, { showPublicPage: true });
       const paths = await buildPollsMirrorPaths({ db, locales: ["zh-CN"], defaultLocale: "zh-CN" });
       expect(paths).toEqual(["/polls"]);
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
     {
       const { db, ddlOrPragmaSqls } = createInstrumentedD1();
@@ -1266,24 +1299,169 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
         locale: "en",
       })) as Map<string, unknown>;
       expect(batch.size).toBe(0);
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
 
-    // 5. MCP list_polls and get_poll_results
-    const byName = new Map(POLLS_MCP_TOOLS.map((t) => [t.name, t]));
+    // 5. Admin GET /, /:id, /settings
     {
       const { db, ddlOrPragmaSqls } = createInstrumentedD1();
-      const listRes = await byName.get("list_polls")!.execute({}, { rawDb: db } as never);
-      expect((listRes.data as { items: unknown[] }).items).toEqual([]);
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+      const adminApp = wrapAdmin(db);
+      const listRes = await adminApp.fetch(makeTestRequest("https://example.com/"));
+      expect(listRes.status).toBe(200);
+      expect(await listRes.json()).toMatchObject({ items: [], total: 0, page: 1 });
+      const getRes = await adminApp.fetch(makeTestRequest("https://example.com/1"));
+      expect(getRes.status).toBe(404);
+      const settingsRes = await adminApp.fetch(makeTestRequest("https://example.com/settings"));
+      expect(settingsRes.status).toBe(200);
+      expect(await settingsRes.json()).toEqual({ settings: { showPublicPage: false } });
+      expect(ddlOrPragmaSqls).toHaveLength(0);
     }
-    {
-      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
-      const getRes = await byName
-        .get("get_poll_results")!
-        .execute({ id: 1 }, { rawDb: db } as never);
-      expect(getRes.isError).toBe(true);
-      expect(ddlOrPragmaSqls.length).toBeGreaterThan(0);
+  });
+
+  test("public vote and reads mix env.JWT_SECRET into voter hash consistently", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensurePollsTables(db);
+    const created = await createPoll(db, {
+      question: "Salted vote?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    const publicRouter = createPollsPublicRoutes(() => db);
+    const env = { DB: db, JWT_SECRET: "site-specific-secret-123" } as never;
+    const headers = {
+      "Content-Type": "application/json",
+      "cf-connecting-ip": "198.51.100.88",
+      "user-agent": "SaltAgent/1.0",
+    };
+
+    const voteRes = await publicRouter.fetch(
+      makeTestRequest(`https://example.com/${created.id}/vote`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ optionIds: [created.options[0]!.id] }),
+      }),
+      env,
+      undefined,
+    );
+    expect(voteRes.status).toBe(200);
+
+    const expectedHash = await computePollVoterHash(
+      "198.51.100.88",
+      "SaltAgent/1.0",
+      created.id,
+      "site-specific-secret-123",
+    );
+    const unsaltedHash = await computePollVoterHash("198.51.100.88", "SaltAgent/1.0", created.id);
+    const row = raw
+      .query("SELECT voter_hash FROM poll_votes WHERE poll_id = ? LIMIT 1")
+      .get(created.id) as { voter_hash: string };
+    expect(row.voter_hash).toBe(expectedHash);
+    expect(row.voter_hash).not.toBe(unsaltedHash);
+
+    const detailRes = await publicRouter.fetch(
+      makeTestRequest(`https://example.com/${created.id}`, { headers }),
+      env,
+      undefined,
+    );
+    expect(detailRes.status).toBe(200);
+    const detailBody = (await detailRes.json()) as { votedOptionIds: number[] };
+    expect(detailBody.votedOptionIds).toEqual([created.options[0]!.id]);
+
+    const otherSecretRes = await publicRouter.fetch(
+      makeTestRequest(`https://example.com/results?ids=${created.id}`, { headers }),
+      { DB: db, JWT_SECRET: "different-secret" } as never,
+      undefined,
+    );
+    const otherSecretBody = (await otherSecretRes.json()) as {
+      items: Array<{ votedOptionIds: number[] }>;
+    };
+    expect(otherSecretBody.items[0]!.votedOptionIds).toEqual([]);
+  });
+
+  test("admin write routes return 503 + X-Rin-Degraded: d1-write-quota + skipD1Bookmark on D1 quota errors", async () => {
+    const base = createSqliteD1();
+    await ensurePollsTables(base.db);
+    base.raw.exec(`
+      CREATE TABLE site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    const created = await createPoll(base.db, {
+      question: "Admin quota test?",
+      options: [{ label: "A" }, { label: "B" }],
+    });
+
+    const writeErr = new Error("D1_ERROR: daily row write limit exceeded");
+    const readOnlyBase = {
+      prepare: (sql: string) => base.db.prepare(sql),
+      batch: async () => {
+        throw writeErr;
+      },
+    } as unknown as RinD1Database;
+    const { db: roDb } = createInstrumentedD1({
+      base: { db: readOnlyBase, raw: base.raw },
+      failWriteError: writeErr,
+    });
+
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = new Router<{
+      Variables: {
+        rawDb: RinD1Database;
+        user: { id: number; role: string; permissions: string[] };
+      };
+    }>();
+    adminApp.onError(handleAppError as never);
+    adminApp.use("*", async (c, next) => {
+      c.set("rawDb", roDb);
+      c.set("user", { id: 1, role: "admin", permissions: ["site:manage"] });
+      await next();
+    });
+    adminApp.route("/", createPollsAdminRoutes(() => roDb) as never);
+
+    const requests = [
+      makeTestRequest("https://example.com/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ showPublicPage: true }),
+      }),
+      makeTestRequest("https://example.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: "New poll?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        }),
+      }),
+      makeTestRequest(`https://example.com/${created.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: "Updated?" }),
+      }),
+      makeTestRequest(`https://example.com/${created.id}/close`, { method: "POST" }),
+      makeTestRequest(`https://example.com/${created.id}/reopen`, { method: "POST" }),
+      makeTestRequest(`https://example.com/${created.id}`, { method: "DELETE" }),
+    ];
+
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      for (const req of requests) {
+        const res = await adminApp.fetch(req, { DB: roDb } as never, undefined);
+        expect(res.status).toBe(503);
+        expect(res.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+        expect(res.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+        expect(res.headers.get("Cache-Control")).toBe("no-store");
+        const body = (await res.json()) as {
+          degraded?: boolean;
+          error?: { messageKey?: string };
+        };
+        expect(body.degraded).toBe(true);
+        expect(body.error?.messageKey).toBe("polls.writeUnavailable");
+      }
+    } finally {
+      console.warn = origWarn;
     }
   });
 
