@@ -91,4 +91,13 @@ export async function withPollsSchema<T>(db: RinD1Database, fn: () => Promise<T>
   }
 }
 
+export async function withPollsReadFallback<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingPollsSchemaError(err)) throw err;
+    return fallback;
+  }
+}
+
 export default POLLS_MIGRATIONS;

@@ -18,7 +18,7 @@ import {
   type PollDTO,
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
-import { withPollsSchema } from "./migrations.ts";
+import { withPollsReadFallback } from "./migrations.ts";
 import { findRelatedEntriesForPolls } from "./server/related-entries.ts";
 import {
   assemblePolls,
@@ -66,7 +66,7 @@ function readPermalinkFormatFromSite(siteLike: unknown): string | undefined {
 export async function buildPollsMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
   const settings = await readPollsSettings(ctx.db);
   if (!settings.showPublicPage) return [];
-  const total = await withPollsSchema(ctx.db, () => countPublicPolls(ctx.db));
+  const total = await withPollsReadFallback(() => countPublicPolls(ctx.db), 0);
   const totalPages = Math.min(
     MAX_MIRROR_PAGES,
     Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
@@ -113,7 +113,7 @@ export const pollsSsrPlugin = defineSsrPlugin({
         async loadBatch({ db, keys }) {
           const uniqueKeys = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
           if (uniqueKeys.length === 0) return new Map<string, PollDTO>();
-          return withPollsSchema(db, async () => {
+          return withPollsReadFallback(async () => {
             const placeholders = uniqueKeys.map(() => "?").join(", ");
             const rowsRes = await db
               .prepare(
@@ -134,7 +134,7 @@ export const pollsSsrPlugin = defineSsrPlugin({
               result.set(row.slug, toPollDto(row, optionsMap.get(Number(row.id)) ?? []));
             }
             return result;
-          });
+          }, new Map<string, PollDTO>());
         },
         render({ key, data, site, renderIsland }) {
           const poll = data instanceof Map ? (data.get(key) as PollDTO | undefined) : undefined;
@@ -254,12 +254,14 @@ export const pollsSsrPlugin = defineSsrPlugin({
         if (!settings.showPublicPage) return null;
 
         const page = resolveRequestedPage(url, params);
-        const result = await withPollsSchema(db, () =>
-          listPolls(db, {
-            page,
-            pageSize: PUBLIC_PAGE_SIZE,
-            publicOnly: true,
-          }),
+        const result = await withPollsReadFallback(
+          () =>
+            listPolls(db, {
+              page,
+              pageSize: PUBLIC_PAGE_SIZE,
+              publicOnly: true,
+            }),
+          { items: [], total: 0, page: 1, pageSize: PUBLIC_PAGE_SIZE },
         );
         const siteView = preloadedSite as
           | (ThemeSiteViewModel & { defaultLocale?: string })

@@ -149,12 +149,6 @@
   background: color-mix(in srgb, var(--rin-accent) 20%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .rin-poll-bar {
-    transition: none;
-  }
-}
-
 .rin-poll-option-inner {
   position: relative;
   z-index: 1;
@@ -278,6 +272,11 @@
     opacity: 0.92;
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
+
   &:disabled {
     opacity: 0.6;
     cursor: not-allowed;
@@ -325,6 +324,12 @@
     color: var(--rin-accent);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 }
 
@@ -378,5 +383,18 @@
   &:hover {
     border-color: var(--rin-accent);
     color: var(--rin-accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rin-poll-bar,
+  .rin-poll-option,
+  .rin-poll-submit {
+    transition: none;
   }
 }

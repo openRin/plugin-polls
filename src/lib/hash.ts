@@ -1,11 +1,19 @@
 const TEXT_ENCODER = new TextEncoder();
 
+export interface ExtractClientIpOptions {
+  readonly trustForwardedFor?: boolean;
+}
+
 export async function computePollVoterHash(
   ip: string,
   ua: string,
   pollId: number,
+  salt?: string,
 ): Promise<string> {
-  const payload = `${ip}|${ua}|${pollId}|rin-polls`;
+  const customSalt = salt?.trim();
+  const payload = customSalt
+    ? `${ip}|${ua}|${pollId}|rin-polls:${customSalt}`
+    : `${ip}|${ua}|${pollId}|rin-polls`;
   const digest = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(payload));
   const bytes = new Uint8Array(digest);
   let hex = "";
@@ -15,12 +23,17 @@ export async function computePollVoterHash(
   return hex;
 }
 
-export function extractClientIp(headers: {
-  get?: (name: string) => string | null | undefined;
-}): string {
+export function extractClientIp(
+  headers: {
+    get?: (name: string) => string | null | undefined;
+  },
+  options?: ExtractClientIpOptions,
+): string {
   const cfIp = headers.get?.("cf-connecting-ip")?.trim();
   if (cfIp) return cfIp;
-  const forwarded = headers.get?.("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwarded) return forwarded;
+  if (options?.trustForwardedFor) {
+    const forwarded = headers.get?.("x-forwarded-for")?.split(",")[0]?.trim();
+    if (forwarded) return forwarded;
+  }
   return "anon";
 }
