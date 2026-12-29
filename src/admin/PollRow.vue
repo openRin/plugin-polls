@@ -205,6 +205,11 @@ const expiryLabel = computed(() => {
     border-color: var(--rin-accent);
     color: var(--rin-accent);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
 }
 
 .poll-row-actions {
@@ -259,5 +264,11 @@ const expiryLabel = computed(() => {
   border-radius: 999px;
   background: var(--rin-accent);
   transition: width 260ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poll-breakdown-fill {
+    transition: none;
+  }
 }
 </style>

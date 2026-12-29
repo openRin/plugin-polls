@@ -26,6 +26,7 @@ import {
 } from "../lib/types.ts";
 import { ensurePollsTables, POLLS_MIGRATIONS } from "../migrations.ts";
 import { POLLS_MCP_TOOLS } from "../server/mcp-tools.ts";
+import { findRelatedEntriesForPolls } from "../server/related-entries.ts";
 import {
   castPollVote,
   createPoll,
@@ -1316,6 +1317,76 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
       expect(await settingsRes.json()).toEqual({ settings: { showPublicPage: false } });
       expect(ddlOrPragmaSqls).toHaveLength(0);
     }
+
+    // 6. Read-only MCP tools (list_polls, get_poll_results) return empty/not-found with 0 DDL/PRAGMA
+    {
+      const { db, ddlOrPragmaSqls } = createInstrumentedD1();
+      const byName = new Map(POLLS_MCP_TOOLS.map((t) => [t.name, t]));
+      const listRes = await byName
+        .get("list_polls")!
+        .execute({ page: 1, pageSize: 10 }, { rawDb: db } as never);
+      expect(listRes.isError).toBeUndefined();
+      expect(listRes.data).toEqual({ items: [], total: 0, page: 1, pageSize: 10 });
+      const getRes = await byName
+        .get("get_poll_results")!
+        .execute({ id: 1 }, { rawDb: db } as never);
+      expect(getRes.isError).toBe(true);
+      expect(getRes.data).toEqual({ error: "Poll not found" });
+      expect(ddlOrPragmaSqls).toHaveLength(0);
+    }
+  });
+
+  test("findRelatedEntriesForPolls defaults post permalink format to /post/:slug", async () => {
+    const { db, raw } = createSqliteD1();
+    raw.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL DEFAULT 'post',
+        status TEXT NOT NULL DEFAULT 'published',
+        published_at TEXT,
+        created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
+      );
+      CREATE TABLE entry_translations (
+        id INTEGER PRIMARY KEY,
+        entry_id INTEGER NOT NULL,
+        locale TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE entry_embeds (
+        entry_id INTEGER NOT NULL,
+        embed_type TEXT NOT NULL,
+        embed_key TEXT NOT NULL
+      );
+      INSERT INTO entries (id, slug, type, status, published_at, created_at)
+      VALUES (10, 'default-permalink', 'post', 'published', '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z');
+      INSERT INTO entry_translations (id, entry_id, locale, title, sort_order)
+      VALUES (1, 10, 'en', 'Default Permalink Post', 0);
+      INSERT INTO entry_embeds (entry_id, embed_type, embed_key)
+      VALUES (10, 'poll', 'sample-poll');
+    `);
+
+    const related = await findRelatedEntriesForPolls(
+      db,
+      [{ slug: "sample-poll", entrySlug: null }],
+      { locale: "en", defaultLocale: "en" },
+    );
+    expect(related["sample-poll"]).toEqual([
+      {
+        entryId: 10,
+        slug: "default-permalink",
+        title: "Default Permalink Post",
+        href: "/post/default-permalink",
+      },
+    ]);
+
+    const localizedRelated = await findRelatedEntriesForPolls(
+      db,
+      [{ slug: "sample-poll", entrySlug: null }],
+      { locale: "en", defaultLocale: "zh-CN" },
+    );
+    expect(localizedRelated["sample-poll"]?.[0]?.href).toBe("/en/post/default-permalink");
   });
 
   test("public vote and reads mix env.JWT_SECRET into voter hash consistently", async () => {

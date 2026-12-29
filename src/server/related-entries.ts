@@ -6,7 +6,7 @@ import type { PollDTO, RelatedEntryLink } from "../lib/types.ts";
 
 const MAX_RELATED_PER_POLL = 5;
 const MAX_KEY_CHUNK = 80;
-const DEFAULT_PERMALINK_FORMAT = "/posts/:slug";
+const DEFAULT_PERMALINK_FORMAT = "/post/:slug";
 
 interface EntryMatchRow {
   id: number;

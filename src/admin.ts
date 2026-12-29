@@ -6,11 +6,18 @@ import { POLLS_PLUGIN_ID } from "./lib/types.ts";
 
 const PollToolbarButton = defineAsyncComponent(() => import("./admin/PollToolbarButton.vue"));
 
-const EAGER_MESSAGES: Readonly<Record<string, { nav: string; insertIntoEntry: string }>> = {
-  en: { nav: "Post Polls", insertIntoEntry: "Insert poll" },
-  "zh-CN": { nav: "文章互动投票", insertIntoEntry: "插入投票" },
-  "zh-TW": { nav: "文章互動投票", insertIntoEntry: "插入投票" },
-  ja: { nav: "記事アンケート投票", insertIntoEntry: "投票を挿入" },
+const EAGER_NAV_LABELS: Readonly<Record<string, string>> = {
+  en: "Post Polls",
+  "zh-CN": "文章互动投票",
+  "zh-TW": "文章互動投票",
+  ja: "記事アンケート投票",
+};
+
+const EAGER_INSERT_LABELS: Readonly<Record<string, string>> = {
+  en: "Insert poll",
+  "zh-CN": "插入投票",
+  "zh-TW": "插入投票",
+  ja: "投票を挿入",
 };
 
 export const pollsAdminPlugin = defineAdminPlugin({
@@ -18,8 +25,10 @@ export const pollsAdminPlugin = defineAdminPlugin({
   inject: ["admin"],
   apply(ctx) {
     const admin = ctx.require("admin");
-    for (const [locale, msgs] of Object.entries(EAGER_MESSAGES)) {
-      ctx.onDispose(admin.addMessages(locale, { polls: msgs }));
+    for (const [locale, nav] of Object.entries(EAGER_NAV_LABELS)) {
+      const insertIntoEntry =
+        EAGER_INSERT_LABELS[locale] ?? EAGER_INSERT_LABELS.en ?? "Insert poll";
+      ctx.onDispose(admin.addMessages(locale, { polls: { nav, insertIntoEntry } }));
     }
     ctx.onDispose(admin.addLocaleLoader(loadPollsAdminLocale));
     ctx.onDispose(
