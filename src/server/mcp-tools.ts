@@ -8,7 +8,7 @@ import {
   POLLS_CACHE_SCOPE,
   type PollStatus,
 } from "../lib/types.ts";
-import { ensurePollsTables, withPollsSchema } from "../migrations.ts";
+import { ensurePollsTables, withPollsReadFallback, withPollsSchema } from "../migrations.ts";
 import { createPoll, getPollById, listPolls, setPollStatus } from "./repository.ts";
 
 function parseStatusArg(raw: unknown): PollStatus | null {
@@ -40,16 +40,20 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
       if (!db) return { data: { error: "Database unavailable" }, isError: true };
       const rawPage = Number(args.page ?? 1);
       const rawSize = Number(args.pageSize ?? ADMIN_PAGE_SIZE);
-      const result = await withPollsSchema(db, () =>
-        listPolls(db, {
-          page: Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1,
-          pageSize:
-            Number.isFinite(rawSize) && rawSize > 0
-              ? Math.min(50, Math.floor(rawSize))
-              : ADMIN_PAGE_SIZE,
-          status: parseStatusArg(args.status),
-          entrySlug: typeof args.entrySlug === "string" ? args.entrySlug.trim() || null : null,
-        }),
+      const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+      const pageSize =
+        Number.isFinite(rawSize) && rawSize > 0
+          ? Math.min(50, Math.floor(rawSize))
+          : ADMIN_PAGE_SIZE;
+      const result = await withPollsReadFallback(
+        () =>
+          listPolls(db, {
+            page,
+            pageSize,
+            status: parseStatusArg(args.status),
+            entrySlug: typeof args.entrySlug === "string" ? args.entrySlug.trim() || null : null,
+          }),
+        { items: [], total: 0, page: 1, pageSize },
       );
       return { data: result };
     },
@@ -140,7 +144,7 @@ export const POLLS_MCP_TOOLS: readonly McpToolDefinition[] = [
       if (!Number.isInteger(id) || id <= 0) {
         return { data: { error: "Invalid poll ID" }, isError: true };
       }
-      const poll = await withPollsSchema(db, () => getPollById(db, id));
+      const poll = await withPollsReadFallback(() => getPollById(db, id), null);
       if (!poll) return { data: { error: "Poll not found" }, isError: true };
       return {
         data: {
