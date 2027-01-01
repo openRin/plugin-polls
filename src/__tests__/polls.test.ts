@@ -636,6 +636,8 @@ describe("SSR plugin & island helper", () => {
         slug TEXT NOT NULL UNIQUE,
         type TEXT NOT NULL DEFAULT 'post',
         status TEXT NOT NULL DEFAULT 'published',
+        listed INTEGER NOT NULL DEFAULT 1,
+        password_hash TEXT,
         published_at TEXT,
         created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
       );
@@ -1344,6 +1346,8 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
         slug TEXT NOT NULL UNIQUE,
         type TEXT NOT NULL DEFAULT 'post',
         status TEXT NOT NULL DEFAULT 'published',
+        listed INTEGER NOT NULL DEFAULT 1,
+        password_hash TEXT,
         published_at TEXT,
         created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
       );
@@ -1627,5 +1631,227 @@ describe("lazy schema fallback & D1 write-quota resilience", () => {
     } finally {
       console.warn = origWarn;
     }
+  });
+});
+
+describe("protected & unlisted entry isolation", () => {
+  test("extendPageBatch filters password-protected entries on both queries and entry:after-prose suppresses protected entries", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensurePollsTables(db);
+    raw.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL DEFAULT 'post',
+        status TEXT NOT NULL DEFAULT 'published',
+        listed INTEGER NOT NULL DEFAULT 1,
+        password_hash TEXT,
+        published_at TEXT,
+        created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
+      );
+      INSERT INTO entries (id, slug, type, status, listed, password_hash)
+      VALUES
+        (101, 'public-post', 'post', 'published', 1, NULL),
+        (102, 'locked-post', 'post', 'published', 1, 'scrypt:locked-hash');
+    `);
+
+    const publicPoll = await createPoll(db, {
+      question: "Public post poll?",
+      slug: "public-post-poll",
+      entrySlug: "public-post",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    await createPoll(db, {
+      question: "Locked post poll?",
+      slug: "locked-post-poll",
+      entrySlug: "locked-post",
+      options: [{ label: "Secret A" }, { label: "Secret B" }],
+    });
+
+    const slots = new Map<string, (ctx: Record<string, unknown>) => unknown>();
+    let batchContributor:
+      | ((args: { db: RinD1Database; params: Record<string, unknown> }) => {
+          statements: RinD1PreparedStatement[];
+          parse: (results: Array<{ results?: unknown[] }>, state: Record<string, unknown>) => void;
+        } | null)
+      | null = null;
+
+    const preparedSqls: string[] = [];
+    const spyingDb = {
+      prepare(sql: string) {
+        preparedSqls.push(sql);
+        return db.prepare(sql);
+      },
+      batch: (statements: RinD1PreparedStatement[]) => db.batch(statements),
+    } as unknown as RinD1Database;
+
+    pollsSsrPlugin.apply(
+      {
+        require() {
+          return {
+            addNavItem: () => () => {},
+            addProseEmbed: () => () => {},
+            extendPageBatch: (_target: string, fn: typeof batchContributor) => {
+              batchContributor = fn;
+              return () => {};
+            },
+            addSlot: (name: string, fn: (ctx: Record<string, unknown>) => unknown) => {
+              slots.set(name, fn);
+              return () => {};
+            },
+            addPage: () => () => {},
+          };
+        },
+        onDispose: () => {},
+      } as never,
+      {} as never,
+    );
+
+    expect(batchContributor).not.toBeNull();
+
+    // Locked entry: batch SQL filters out e.password_hash IS NOT NULL on both poll and option statements
+    preparedSqls.length = 0;
+    const lockedContrib = batchContributor!({
+      db: spyingDb,
+      params: {
+        subQuery: "(SELECT id FROM entries WHERE slug = ? LIMIT 1)",
+        bindArgs: ["locked-post"],
+      },
+    });
+    expect(lockedContrib).not.toBeNull();
+    expect(lockedContrib!.statements).toHaveLength(2);
+    expect(preparedSqls).toHaveLength(2);
+    for (const sql of preparedSqls) {
+      expect(sql).toContain("AND e.password_hash IS NULL");
+    }
+    const lockedResults = await spyingDb.batch(lockedContrib!.statements);
+    expect(lockedResults[0]?.results).toEqual([]);
+    expect(lockedResults[1]?.results).toEqual([]);
+    const lockedState: Record<string, unknown> = {};
+    lockedContrib!.parse(lockedResults as Array<{ results?: unknown[] }>, lockedState);
+    expect((lockedState.extras as Record<string, unknown>)[POLLS_EXTRAS_KEY]).toEqual([]);
+
+    // Unlocked entry: batch returns the poll with its options
+    const publicContrib = batchContributor!({
+      db: spyingDb,
+      params: {
+        subQuery: "(SELECT id FROM entries WHERE slug = ? LIMIT 1)",
+        bindArgs: ["public-post"],
+      },
+    });
+    const publicResults = await spyingDb.batch(publicContrib!.statements);
+    const publicState: Record<string, unknown> = {};
+    publicContrib!.parse(publicResults as Array<{ results?: unknown[] }>, publicState);
+    const publicPolls = (publicState.extras as Record<string, unknown>)[POLLS_EXTRAS_KEY] as Array<{
+      id: number;
+      options: unknown[];
+    }>;
+    expect(publicPolls).toHaveLength(1);
+    expect(publicPolls[0]?.id).toBe(publicPoll.id);
+    expect(publicPolls[0]?.options).toHaveLength(2);
+
+    // Defense-in-depth: entry:after-prose returns null when model.entry.isProtected === true even if extras exist
+    const slotFn = slots.get("entry:after-prose")!;
+    const suppressed = slotFn({
+      mode: "entry",
+      site: { locale: "en" },
+      model: {
+        entry: { isProtected: true },
+        extras: publicState.extras,
+      },
+      renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+    });
+    expect(suppressed).toBeNull();
+
+    // Normal entry (isProtected: false) still renders
+    const rendered = slotFn({
+      mode: "entry",
+      site: { locale: "en" },
+      model: {
+        entry: { isProtected: false },
+        extras: publicState.extras,
+      },
+      renderIsland: (spec: { name: string }) => jsx("div", { "data-island": spec.name }),
+    });
+    expect(renderNode(rendered as never)).toContain("Public post poll?");
+  });
+
+  test("findRelatedEntriesForPolls excludes unlisted and password-protected entries on both embed and legacy paths", async () => {
+    const { db, raw } = createSqliteD1();
+    raw.exec(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL DEFAULT 'post',
+        status TEXT NOT NULL DEFAULT 'published',
+        listed INTEGER NOT NULL DEFAULT 1,
+        password_hash TEXT,
+        published_at TEXT,
+        created_at TEXT NOT NULL DEFAULT '2026-01-15T00:00:00.000Z'
+      );
+      CREATE TABLE entry_translations (
+        id INTEGER PRIMARY KEY,
+        entry_id INTEGER NOT NULL,
+        locale TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE entry_embeds (
+        entry_id INTEGER NOT NULL,
+        embed_type TEXT NOT NULL,
+        embed_key TEXT NOT NULL
+      );
+      INSERT INTO entries (id, slug, type, status, listed, password_hash, published_at, created_at)
+      VALUES
+        (1, 'public-embed-post', 'post', 'published', 1, NULL, '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z'),
+        (2, 'unlisted-embed-post', 'post', 'published', 0, NULL, '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z'),
+        (3, 'protected-embed-post', 'post', 'published', 1, 'scrypt:secret', '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z'),
+        (4, 'public-legacy-post', 'post', 'published', 1, NULL, '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z'),
+        (5, 'unlisted-legacy-post', 'post', 'published', 0, NULL, '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z'),
+        (6, 'protected-legacy-post', 'post', 'published', 1, 'scrypt:secret', '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z');
+      INSERT INTO entry_translations (id, entry_id, locale, title, sort_order)
+      VALUES
+        (1, 1, 'en', 'Public Embed Post', 0),
+        (2, 2, 'en', 'Unlisted Embed Post', 0),
+        (3, 3, 'en', 'Protected Embed Post', 0),
+        (4, 4, 'en', 'Public Legacy Post', 0),
+        (5, 5, 'en', 'Unlisted Legacy Post', 0),
+        (6, 6, 'en', 'Protected Legacy Post', 0);
+      INSERT INTO entry_embeds (entry_id, embed_type, embed_key)
+      VALUES
+        (1, 'poll', 'embed-poll'),
+        (2, 'poll', 'embed-poll'),
+        (3, 'poll', 'embed-poll');
+    `);
+
+    const related = await findRelatedEntriesForPolls(
+      db,
+      [
+        { slug: "embed-poll", entrySlug: null },
+        { slug: "legacy-public-poll", entrySlug: "public-legacy-post" },
+        { slug: "legacy-unlisted-poll", entrySlug: "unlisted-legacy-post" },
+        { slug: "legacy-protected-poll", entrySlug: "protected-legacy-post" },
+      ],
+      { locale: "en", defaultLocale: "en" },
+    );
+
+    expect(related["embed-poll"]).toEqual([
+      {
+        entryId: 1,
+        slug: "public-embed-post",
+        title: "Public Embed Post",
+        href: "/post/public-embed-post",
+      },
+    ]);
+    expect(related["legacy-public-poll"]).toEqual([
+      {
+        entryId: 4,
+        slug: "public-legacy-post",
+        title: "Public Legacy Post",
+        href: "/post/public-legacy-post",
+      },
+    ]);
+    expect(related["legacy-unlisted-poll"]).toBeUndefined();
+    expect(related["legacy-protected-poll"]).toBeUndefined();
   });
 });

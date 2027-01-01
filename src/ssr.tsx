@@ -167,10 +167,11 @@ export const pollsSsrPlugin = defineSsrPlugin({
           statements: [
             db
               .prepare(
+                // Exclude password-protected entries at SQL time so locked entries never preload polls.
                 `SELECT p.id, p.slug, p.question, p.entry_slug, p.allow_multiple, p.status, p.expires_at, p.total_votes, p.created_at, p.updated_at
                  FROM polls p
                  WHERE p.status IN ('active', 'closed')
-                   AND p.entry_slug = (SELECT e.slug FROM entries e WHERE e.id = ${subQuery} LIMIT 1)
+                   AND p.entry_slug = (SELECT e.slug FROM entries e WHERE e.id = ${subQuery} AND e.password_hash IS NULL LIMIT 1)
                  ORDER BY p.created_at DESC, p.id DESC`,
               )
               .bind(...bindArgs),
@@ -181,7 +182,7 @@ export const pollsSsrPlugin = defineSsrPlugin({
                  WHERE o.poll_id IN (
                    SELECT p.id FROM polls p
                    WHERE p.status IN ('active', 'closed')
-                     AND p.entry_slug = (SELECT e.slug FROM entries e WHERE e.id = ${subQuery} LIMIT 1)
+                     AND p.entry_slug = (SELECT e.slug FROM entries e WHERE e.id = ${subQuery} AND e.password_hash IS NULL LIMIT 1)
                  )
                  ORDER BY o.poll_id ASC, o.sort_order ASC, o.id ASC`,
               )
@@ -209,6 +210,12 @@ export const pollsSsrPlugin = defineSsrPlugin({
     ctx.onDispose(
       ssr.addSlot("entry:after-prose", ({ mode, site, model, renderIsland }) => {
         if (mode !== "entry") return null;
+        const entry =
+          model.entry && typeof model.entry === "object"
+            ? (model.entry as { isProtected?: boolean })
+            : undefined;
+        // Defense in depth: never render polls on password-protected entries.
+        if (entry?.isProtected) return null;
         const extras =
           model.extras && typeof model.extras === "object"
             ? (model.extras as Record<string, unknown>)
