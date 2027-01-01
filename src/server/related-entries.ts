@@ -7,6 +7,9 @@ import type { PollDTO, RelatedEntryLink } from "../lib/types.ts";
 const MAX_RELATED_PER_POLL = 5;
 const MAX_KEY_CHUNK = 80;
 const DEFAULT_PERMALINK_FORMAT = "/post/:slug";
+// Only surface published, publicly listed, and non-password-protected entries on /polls.
+const PUBLIC_ENTRY_VISIBILITY_SQL =
+  "e.status = 'published' AND e.listed = 1 AND e.password_hash IS NULL AND (e.published_at IS NULL OR e.published_at <= ?)";
 
 interface EntryMatchRow {
   id: number;
@@ -149,8 +152,7 @@ export async function findRelatedEntriesForPolls(
              INNER JOIN entries e ON e.id = ee.entry_id
              WHERE ee.embed_type = 'poll'
                AND ee.embed_key IN (${placeholders})
-               AND e.status = 'published'
-               AND (e.published_at IS NULL OR e.published_at <= ?)`,
+               AND ${PUBLIC_ENTRY_VISIBILITY_SQL}`,
           )
           .bind(...chunk, nowIso)
           .all<EmbedJoinRow>();
@@ -179,11 +181,10 @@ export async function findRelatedEntriesForPolls(
         const placeholders = chunk.map(() => "?").join(", ");
         const res = await db
           .prepare(
-            `SELECT id, slug, type, published_at, created_at
-             FROM entries
-             WHERE slug IN (${placeholders})
-               AND status = 'published'
-               AND (published_at IS NULL OR published_at <= ?)`,
+            `SELECT e.id, e.slug, e.type, e.published_at, e.created_at
+             FROM entries e
+             WHERE e.slug IN (${placeholders})
+               AND ${PUBLIC_ENTRY_VISIBILITY_SQL}`,
           )
           .bind(...chunk, nowIso)
           .all<EntryMatchRow>();
